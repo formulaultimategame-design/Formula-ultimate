@@ -1,0 +1,92 @@
+FORMULA ULTIMATE – vlastní web s multiplayerem a offline hrou na iPhonu
+=====================================================================
+
+Výsledek: jeden odkaz (např. https://formula-ultimate.onrender.com), kde
+ - běží hra,
+ - funguje online multiplayer (Online: vytvořit / připojit),
+ - a na iPhonu si ji přidáš na plochu, takže hra pro jednoho hraje i bez internetu.
+
+Vše je zdarma. Potřebuješ jen e-mail. Jde to udělat i z mobilu, z počítače je to pohodlnější.
+
+1) GITHUB – uložit soubory
+   a) Založ si účet na https://github.com (Sign up).
+   b) Vpravo nahoře "+" → "New repository". Název třeba: formula-ultimate.
+      Nech "Public", klikni "Create repository".
+   c) Na stránce repozitáře klikni "uploading an existing file"
+      (nebo "Add file" → "Upload files").
+   d) Nahraj VŠECHNY soubory z této složky (index.html, server.js, ranked.js,
+      ranked-tracks.js, sw.js, package.json, render.yaml, manifest.webmanifest, menu1.mp4,
+      menu2.mp4, menu3.mp4, ikony a tenhle návod).
+      Ne celou složku, ale soubory uvnitř. Dole klikni "Commit changes".
+
+2) RENDER – spustit server
+   a) Jdi na https://render.com → "Get Started" → přihlas se přes GitHub.
+   b) "New +" → "Blueprint" → vyber repozitář formula-ultimate → "Apply".
+      (Nebo "New +" → "Web Service" → repozitář → Language: Node,
+       Build Command: echo ok, Start Command: node server.js, Instance: Free.)
+   c) Za pár minut uvidíš adresu typu https://formula-ultimate-xxxx.onrender.com.
+      To je tvoje hra.
+
+2b) UPSTASH – databáze pro účty hráčů (aby se progres neztratil)
+   Bezplatný Render server při každém restartu smaže své soubory. Účty a
+   progres hráčů proto ukládej do bezplatné databáze Upstash:
+   a) Jdi na https://upstash.com → Sign up (jde přes GitHub).
+   b) "Create Database" → typ Redis, název formula-ultimate, region Europe
+      (Frankfurt), plán Free → Create.
+   c) Na stránce databáze najdi sekci "REST API" a zkopíruj dvě hodnoty:
+      UPSTASH_REDIS_REST_URL a UPSTASH_REDIS_REST_TOKEN.
+   d) Na Renderu otevři svou službu → "Environment" → přidej obě proměnné
+      se stejnými názvy a hodnotami → "Save changes" (server se restartuje).
+   Hotovo. V logu Renderu pak uvidíš "Účty hráčů: databáze Upstash Redis".
+   (Když Blueprint při vytváření rovnou chce tyhle dvě hodnoty, vlož je tam.)
+
+2c) NAHLÁŠENÍ BUGŮ NA TVŮJ E-MAIL
+   Na Renderu ve službě → "Environment" přidej proměnnou BUG_MAIL a jako
+   hodnotu svůj e-mail → "Save changes". Tlačítko "Nahlásit bug" (Nastavení
+   a pauza) pak hráčům otevře předvyplněný e-mail na tuhle adresu.
+
+2e) SPRÁVCE HRY – statistiky hráčů, zprávy a odměny (vidíš je jen ty)
+   a) Nejdřív si ve hře na svém serveru založ účet (jméno a dlouhé heslo).
+   b) Teprve potom na Renderu → "Environment" přidej proměnnou ADMIN_USER
+      a jako hodnotu jméno toho účtu → "Save changes".
+   Po přihlášení uvidíš v hlavním menu tlačítko "Správce hry". Nikdo jiný ho
+   nemá: právo ověřuje server při každém kroku, ne hra.
+   - Jakmile je ADMIN_USER nastavená, tohle jméno už si nikdo nezaregistruje.
+   - Záložka Živě ukazuje, kdo je online, na které trati a místě jede, kdo
+     má nejvíc peněz, odkud hráči jsou (země z profilu) a co se právě děje.
+     Klepnutím na hráče uvidíš všechno o něm.
+   - Statistiky se počítají od chvíle, kdy se hráč přihlásí v téhle verzi.
+   - Bez databáze Upstash (bod 2b) se při restartu serveru smažou.
+
+2d) RANKED – rating, ligy a sezóny
+   Ranked běží jen na tomhle serveru (ne ve verzi na claude.ai), protože
+   výsledky musí měřit a rating počítat server, ne telefon hráče.
+   - Soubory ranked.js a ranked-tracks.js musí být ve stejné složce jako
+     server.js. V logu Renderu pak uvidíš "Ranked: zapnuto".
+   - Bez databáze Upstash (bod 2b) se rating smaže při každém restartu serveru,
+     a bezplatný Render restartuje často. Pro ranked je tedy databáze nutná.
+   - Každý hráč potřebuje účet. Závod začne, jakmile hledají aspoň 2 hráči
+     s podobným ratingem (nejvíc jich je 12).
+   - Sezóna trvá 8 týdnů, mění se sama. Není potřeba nic nastavovat.
+
+3) IPHONE – na plochu
+   a) Otevři tu adresu v Safari a počkej, až se hra načte.
+   b) Sdílet → "Přidat na plochu". Spouštěj hru z ikony.
+   c) Bez internetu jde všechno pro jednoho hráče. Multiplayer potřebuje internet.
+
+Kamarádi: pošli jim stejný odkaz. Jeden dá "Online: vytvořit", ostatní
+"Online: připojit" a zadají kód.
+
+Dobré vědět
+ - Bezplatný Render server po 15 minutách bez hráčů usne. První otevření pak
+   trvá asi minutu, pak už to jede normálně. Hra se mezitím načte z telefonu.
+ - Účty: hráč se při prvním spuštění přihlásí, zaregistruje, nebo hraje jako
+   host. Přihlášenému se kariéra, garáž, peníze, nastavení i ghosti ukládají na
+   server a vydrží i aktualizace. Host má postup jen v zařízení, ale účet si může
+   kdykoli založit v Nastavení a jeho dosavadní postup se do účtu přenese.
+   Hesla se ukládají jen jako bezpečný otisk (scrypt), ne v čitelné podobě.
+ - Verze na claude.ai si profil ukládá do claude.ai účtu, je to oddělené.
+ - Aktualizace: nahraj nové soubory do GitHubu přes "Add file" → "Upload files"
+   (přepíšou se) a Render hru sám nasadí znovu.
+ - Kdybys hru měl jinde (např. GitHub Pages) a server na Renderu, otevři hru
+   jednou s ?server=ADRESA-RENDERU na konci odkazu, hra si to zapamatuje.
