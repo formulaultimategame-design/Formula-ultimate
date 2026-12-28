@@ -47,6 +47,7 @@ module.exports = function (ctx) {
   async function getP(u, create) {
     const s = seasonAt(now()); let p = J(await KV.get('fu:rk:p:' + u));
     if (!p) { if (!create) return null; const a = J(await KV.get('fu:u:' + u)); return fresh(u, a && a.n || u, s); }
+    if (p.g > 0) for (let i = 0; i <= Math.min(5, p.hl | 0); i++) give(p, 'liv' + i); // livery za každou ligu, kam se hráč dostal (i zpětně)
     if (p.s >= s) return p;
     while (p.s < s) {
       const n = p.s, f = await finalOf(n), r0 = p.r; p.r = soft(r0);
@@ -89,7 +90,7 @@ module.exports = function (ctx) {
       if (x.dnf) p.dnf++; else { if (x.pos == 1) { p.w++; p.sw++; } if (x.pos <= 3 && x.pos < rec.rows.length) { p.p++; p.sp++; } else if (x.pos == 1) { p.p++; p.sp++; } }
       p.pk = Math.max(p.pk, r1); p.spk = Math.max(p.spk, r1); p.hl = Math.max(p.hl, l1);
       const add = id => { if (give(p, id)) rw.push(id); };
-      for (let i = 2; i <= l1; i++) { add('em' + i); add('ti_l' + i); } if (p.g >= 1) add('em1'); if (p.w >= 1) add('ti_w1'); if (p.w >= 10) add('ti_w10'); if (p.w >= 50) add('ti_w50'); if (p.g >= 100) add('ti_g100');
+      for (let i = 2; i <= l1; i++) { add('em' + i); add('ti_l' + i); } for (let i = 0; i <= l1; i++) add('liv' + i); if (p.g >= 1) add('em1'); if (p.w >= 1) add('ti_w1'); if (p.w >= 10) add('ti_w10'); if (p.w >= 50) add('ti_w50'); if (p.g >= 100) add('ti_g100');
       if (l1 > l0) note(p, { k: 'up', r0, r1, lg0: l0, lg1: l1, rw }); else if (l1 < l0) note(p, { k: 'down', r0, r1, lg0: l0, lg1: l1, rw });
       x.lg0 = l0; x.lg1 = l1; x.rw = rw;
       const t = now(); for (const y of rec.rows) if (y.u !== x.u) (p.opp[y.u] = p.opp[y.u] || []).push(t);
@@ -162,9 +163,10 @@ module.exports = function (ctx) {
   // ---------------- závod ----------------
   const active = p => p.fin == null && !p.dead && !p.quit;
   function out(m, p, kind) { if (!active(p)) return; if (kind == 'dead') p.dead = 1; else { p.quit = 1; if (IN.get(p.u) === m.id) IN.delete(p.u); quitPen(p); setRk(m, { out: (m.ev.rk.out || []).concat(p.id) }); } p.outT = now(); }
+  const gridS = i => -(8 + 14 * (i >> 1)); // na roštu stojí hráči po dvou vedle sebe, stejně jako rkGs ve hře
   function start(m) {
     const t = now(), wait = 6400 + rnd() * 1600; m.st = 'race'; m.goT = t + wait; m.racers = [...m.pl.values()].filter(p => !p.quit && !p.miss);
-    const g = geo(m.m); m.racers.forEach(p => { p.gi = m.gr.indexOf(p.id); p.s = -(8 + 9 * p.gi); p.tp = p.tr = m.goT; p.x0 = p.x; p.z0 = p.z; p.mv = m.goT; p.ms = p.s; }); m.D = m.laps * g.L;
+    const g = geo(m.m); m.racers.forEach(p => { p.gi = m.gr.indexOf(p.id); p.s = gridS(p.gi); p.tp = p.tr = m.goT; p.x0 = p.x; p.z0 = p.z; p.mv = m.goT; p.ms = p.s; }); m.D = m.laps * g.L;
     setRk(m, { st: 'go', go: m.goT });
   }
   function car(m, p, c) { // nová poloha od hráče
@@ -176,7 +178,7 @@ module.exports = function (ctx) {
     // p.tp = kdy byl vůz naposledy blízko osy. Dokud je od ní dál, hledá se v čím dál delším úseku, aby vlásenka nebo box nesvedly měření na špatné místo.
     const g = geo(m.m), gap = t - p.tr > 700, dt = Math.max(.02, gap ? (t - p.tp) / 1000 : Math.min(4, (t - p.tp) / 1000)), rt = (t - m.goT) / 1000, r = locate(g, c.x, c.z, p.s - Math.min(g.L * .3, dt * 60 + 60), p.s + Math.min(g.L * .6, dt * 110 + 40), p.s);
     if (r.d < 70) {
-      let s = r.s; const cap = -(8 + 9 * p.gi) + rt * 105 + 60; if (s > cap) s = cap;
+      let s = r.s; const cap = gridS(p.gi) + rt * 105 + 60; if (s > cap) s = cap;
       const j = s - p.s; if (j > 250 && !gap) p.cut += j / 55; // přeskočený kus trati se připočte jako čas
       const s0 = p.s, t0 = p.tr, lap0 = Math.floor(s0 / g.L), lap1 = Math.floor(s / g.L); p.s = s; if (r.d < 20 || gap) p.tp = t; if (s > p.ms + 8) { p.ms = s; p.mv = t; }
       for (let l = Math.max(0, lap0 + 1); l <= lap1 && l <= m.laps; l++) if (p.lapT[l] == null) { const x = (l * g.L - s0) / Math.max(.01, s - s0); p.lapT[l] = (t0 + (t - t0) * x - m.goT) / 1000; if (l >= 1 && p.lapT[l - 1] != null && p.lapT[l] - p.lapT[l - 1] < g.min) p.cheat = 1; }
@@ -249,7 +251,7 @@ module.exports = function (ctx) {
     const m = mOf(name), p = m && m.pl.get(id), o = {}; if (!p) return o;
     if (b.me && typeof b.me == 'object') { // livery a polep z ranked smí mít jen ten, kdo je získal
       const me = Object.assign({}, b.me), l = me.liv, own = p.liv || [];
-      if (l && typeof l == 'object') { const q = Object.assign({}, l); if (+q.pat >= 20 && !own.includes('liv' + (q.pat - 20))) q.pat = 5; if (q.dec && !own.includes('em' + Math.floor(+q.dec))) delete q.dec; me.liv = q; }
+      if (l && typeof l == 'object') { const q = Object.assign({}, l); if (+q.pat >= 20 && +q.pat < 40 && !own.includes('liv' + (q.pat - 20))) q.pat = 5; if (q.dec && !own.includes('em' + Math.floor(+q.dec))) delete q.dec; me.liv = q; }
       o.me = me;
     }
     if (b.car && typeof b.car == 'object') {

@@ -94,10 +94,11 @@ function limited(ip) { const f = fails.get(ip); if (!f) return false; if (Date.n
 function failed(ip) { const f = fails.get(ip) || { n: 0, t: Date.now() }; f.n++; fails.set(ip, f); }
 const TOKD = 90; // přihlášení platí 90 dní od posledního použití
 async function newToken(u) { const t = crypto.randomBytes(32).toString('hex'); await KV.setex('fu:t:' + sha(t), u + '|' + Date.now(), TOKD * 86400); return t; }
+const whoC = new Map(); // ověřené přihlášení se 2 minuty pamatuje, ať se databáze neptá při každém dotazu
 async function who(tok) {
-  if (typeof tok !== 'string' || !/^[0-9a-f]{64}$/.test(tok)) return null; const k = 'fu:t:' + sha(tok), v = await KV.get(k); if (!v) return null;
+  if (typeof tok !== 'string' || !/^[0-9a-f]{64}$/.test(tok)) return null; const k = 'fu:t:' + sha(tok), h = whoC.get(k); if (h && Date.now() - h.t < 12e4) return h.u; const v = await KV.get(k); if (!v) { whoC.delete(k); return null; }
   const [u, t] = String(v).split('|'), age = Date.now() - (+t || 0); if (t && age > TOKD * 864e5) { await KV.del(k); return null; }
-  if (!t || age > 864e5) await KV.setex(k, u + '|' + Date.now(), TOKD * 86400); return u;
+  if (!t || age > 864e5) await KV.setex(k, u + '|' + Date.now(), TOKD * 86400); if (whoC.size > 2000) whoC.clear(); whoC.set(k, { u, t: Date.now() }); return u;
 }
 // Nejkratší uvěřitelný čas kola podle trati (sekundy). Čas posílá hra hráče, takže server umí odmítnout jen nesmysl.
 const MINT = {0:24,31:50,32:43,33:60,34:67,35:40,37:47,38:55,39:59,40:46,41:55,42:57,43:55,44:61,45:44,46:50,47:60,48:50,49:48,50:48,51:51,52:60,53:55,54:60,55:56,76:57};
@@ -123,7 +124,9 @@ function statOf(o, name) { // z hry hráče se berou jen známé údaje v rozumn
   if (Array.isArray(o.rd)) r.rd = o.rd.filter(x => /^m[0-9a-z]{6,24}$/.test(x)).slice(-40);
   return r;
 }
-const msgs = async () => { const a = await KV.hgetall('fu:adm:msg'); return Object.keys(a).map(id => Object.assign(parse(a[id]), { id })).filter(m => m.t).sort((x, y) => y.ts - x.ts); };
+// Zprávy čtou hry každých 15 s, proto se drží v paměti a z databáze se berou jen po změně nebo po minutě.
+let msgC = null, msgT = 0; const msgNew = () => { msgC = null; };
+const msgs = async () => { if (msgC && Date.now() - msgT < 6e4) return msgC.slice(); const a = await KV.hgetall('fu:adm:msg'); msgT = Date.now(); return msgC = Object.keys(a).map(id => Object.assign(parse(a[id]), { id })).filter(m => m.t).sort((x, y) => y.ts - x.ts); };
 async function admin(u, d) {
   if (!ADMIN || u !== ADMIN) return { err: 'forbidden' };
   if (d.op === 'get') { admW = Date.now(); const a = await KV.hgetall('fu:adm:st'); return { p: Object.keys(a).map(id => Object.assign(parse(a[id]), { id })), m: (await msgs()).slice(0, 100) }; }
@@ -131,10 +134,10 @@ async function admin(u, d) {
     const t = (typeof d.t === 'string' ? d.t : '').trim().slice(0, 200), g = obj(d.g); if (!t) return { err: 'bad' };
     let to = 'all'; if (d.to !== null && d.to !== undefined) { if (!Array.isArray(d.to)) return { err: 'bad' }; const a = await KV.hgetall('fu:adm:st'); to = [...new Set(d.to)].filter(x => typeof x === 'string' && Object.prototype.hasOwnProperty.call(a, x)).slice(0, 500); if (!to.length) return { err: 'bad' }; }
     const old = await msgs(); for (const m of old.slice(199)) await KV.hdel('fu:adm:msg', m.id);
-    const id = 'm' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
-    await KV.hset('fu:adm:msg', id, JSON.stringify({ t, to, g: { m: Math.floor(num(g.m, 100000)), c: [0, 1, 2].includes(g.c) ? g.c : null }, ts: Date.now() })); return { ok: 1, id };
+    const id = 'm' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'), f = String(parse(await KV.get('fu:u:' + u)).n || u).slice(0, 16);
+    await KV.hset('fu:adm:msg', id, JSON.stringify({ t, to, from: u, f, g: { m: Math.floor(num(g.m, 100000)), c: [0, 1, 2, 3].includes(g.c) ? g.c : null }, ts: Date.now() })); msgNew(); return { ok: 1, id };
   }
-  if (d.op === 'del') { if (typeof d.id === 'string') await KV.hdel('fu:adm:msg', d.id); return { ok: 1 }; }
+  if (d.op === 'del') { if (typeof d.id === 'string') await KV.hdel('fu:adm:msg', d.id); msgNew(); return { ok: 1 }; }
   return { err: 'bad' };
 }
 const lbRate = new Map();
@@ -192,10 +195,10 @@ async function api(name, d, ip) {
   if (name === 'stget') return { o: parse((await KV.hgetall('fu:adm:st'))[u]) };
   if (name === 'stput') { if (rate('st|' + u, 30, 60e3)) return { err: 'rate' }; const n = parse(await KV.get('fu:u:' + u)).n || u; await KV.hset('fu:adm:st', u, JSON.stringify(statOf(d.o, n))); return Date.now() - admW < 20e3 ? { ok: 1, w: 1 } : { ok: 1 }; }
   if (name === 'inbox') { // hráč dostane jen zprávy pro všechny a pro sebe, bez seznamu ostatních příjemců
-    const l = (await msgs()).filter(m => Date.now() - m.ts < 30 * 864e5 && (m.to === 'all' || (Array.isArray(m.to) && m.to.includes(u)))).slice(0, 20).map(m => ({ id: m.id, t: m.t, g: m.g, ts: m.ts })); const w = Date.now() - admW < 20e3 ? { w: 1 } : {}; return Object.assign({ l }, w, ADMIN && u === ADMIN ? { adm: 1 } : {});
+    const l = (await msgs()).filter(m => Date.now() - m.ts < 30 * 864e5 && ((m.to === 'all' && m.from !== u) || (Array.isArray(m.to) && m.to.includes(u)))).slice(0, 20).map(m => ({ id: m.id, t: m.t, f: m.f || '', g: m.g, ts: m.ts })); const w = Date.now() - admW < 20e3 ? { w: 1 } : {}; return Object.assign({ l, me: u }, w, ADMIN && u === ADMIN ? { adm: 1 } : {});
   }
   if (name === 'adm') return admin(u, d);
-  if (name === 'logout') { await KV.del('fu:t:' + sha(d.tok)); return { ok: 1 }; }
+  if (name === 'logout') { await KV.del('fu:t:' + sha(d.tok)); whoC.delete('fu:t:' + sha(d.tok)); return { ok: 1 }; }
   return { err: 'unknown' };
 }
 
