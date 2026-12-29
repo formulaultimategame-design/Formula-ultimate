@@ -137,11 +137,32 @@ async function admin(u, d) {
     const id = 'm' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'), f = String(parse(await KV.get('fu:u:' + u)).n || u).slice(0, 16);
     await KV.hset('fu:adm:msg', id, JSON.stringify({ t, to, from: u, f, g: { m: Math.floor(num(g.m, 100000)), c: [0, 1, 2, 3].includes(g.c) ? g.c : null, l: g.l === 'og' ? 'og' : null }, ts: Date.now() })); msgNew(); return { ok: 1, id };
   }
+  if (d.op === 'gift') { giftOn = { og: d.og ? 1 : 0, code: d.code ? 1 : 0 }; giftT = Date.now(); await KV.hset('fu:adm:gift', 'on', JSON.stringify(giftOn)); return { ok: 1, on: giftOn }; }
   if (d.op === 'badge') { const id = clean(d.id), k = keyOf(d.k); if (!id || !k) return { err: 'bad' }; if (admP.size > 20) admP.delete(admP.keys().next().value); admP.set(id, { k }); badge(id); return { ok: 1 }; }
   if (d.op === 'spec') { const id = typeof d.id === 'string' ? d.id : ''; if (id === u || !(await KV.get('fu:u:' + id))) return { err: 'bad' }; const c = spyOf(id) || 'wt-' + crypto.randomBytes(10).toString('hex'); spies.set(id, { c, t: Date.now() }); return { ok: 1, c }; }
   if (d.op === 'unspec') { spies.delete(d.id); return { ok: 1 }; }
   if (d.op === 'del') { if (typeof d.id === 'string') await KV.hdel('fu:adm:msg', d.id); msgNew(); return { ok: 1 }; }
   return { err: 'bad' };
+}
+// ---------------- dárky k betě ----------------
+// Kód a jeho odměna [vzhled z beden, kvalita]. Účet dostane každý dárek jednou, zápis je v hashi fu:gift:<účet>. Host nemá účet, u něj si to pamatuje jen jeho zařízení.
+const CODES = { BETA1: [5, 2] };
+const OG_END = Date.parse('2027-01-11T00:00:00+01:00'); // OG livery jde vyzvednout do 10. ledna 2027 včetně, pak ji dává jen správce
+let giftOn = null, giftT = 0;
+const giftSt = async () => { if (giftOn && Date.now() - giftT < 6e4) return giftOn; const o = parse((await KV.hgetall('fu:adm:gift')).on); giftT = Date.now(); return giftOn = { og: o.og === 0 ? 0 : 1, code: o.code === 0 ? 0 : 1 }; };
+async function gift(d, ip) {
+  const st = await giftSt(), on = { og: st.og && Date.now() < OG_END ? 1 : 0, code: st.code }; if (d.op === 'state') return { on };
+  if (d.op !== 'og' && d.op !== 'code') return { err: 'bad' };
+  if (rate('gift|' + ip, 20, 60e3)) return { err: 'rate' };
+  if (!on[d.op]) return { err: 'off' };
+  const k = d.op === 'og' ? 'og' : (typeof d.c === 'string' ? d.c : '').trim().toUpperCase().slice(0, 20);
+  if (d.op === 'code' && !Object.prototype.hasOwnProperty.call(CODES, k)) return { err: 'bad' };
+  let u = null; if (d.tok) { u = await who(d.tok); if (!u) return { err: 'auth' }; }
+  if (u) { // OG je jen jedna značka, opakování nevadí. Kód jde do 2 minut zopakovat, kdyby se odpověď cestou ztratila.
+    const t = +(await KV.hgetall('fu:gift:' + u))[k] || 0; if (t && k !== 'og' && Date.now() - t > 12e4) return { err: 'used' };
+    if (!t) await KV.hset('fu:gift:' + u, k, String(Date.now()));
+  }
+  return k === 'og' ? { ok: 1 } : { ok: 1, k, g: CODES[k] };
 }
 // ---------------- nápis Správce u jména ----------------
 // Značku adm do údajů v místnosti přidává jen server, a to spojení, které správce potvrdil svým účtem. Hráč si ji sám nastavit nemůže.
@@ -188,7 +209,9 @@ const lbRate = new Map();
 function lbRows(all, m) { const min = MINT[m] || 15, r = []; for (const id in all) { try { const o = JSON.parse(all[id]); if (o && o.t > min) r.push({ id, n: o.n, c: o.c, nat: o.nat, t: o.t }); } catch (e) {} } return r.sort((a, b) => a.t - b.t); }
 async function api(name, d, ip) {
   if (name === 'rkq' ? rate('rkq|' + ip, 600, 60e3) : rate('api|' + ip, 240, 60e3)) return { err: 'Příliš mnoho požadavků, zkus to za chvíli.' };
+  if (name === 'web') return WS ? WS.count(d, ip) : { err: 'unknown' }; // anonymní počítadlo webu
   if (/^rk[a-z]+$/.test(name)) return RK ? RK.api(name, d, ip) : { err: 'norank' };
+  if (name === 'gift') return gift(d, ip);
   // adresa pro hlášení chyb jen přihlášeným, aby ji nesbírali roboti
   if (name === 'ping') return { ok: 1, bug: d.tok && process.env.BUG_MAIL && (await who(d.tok)) ? process.env.BUG_MAIL : '' };
   if (name === 'register' || name === 'login') {
@@ -242,6 +265,7 @@ async function api(name, d, ip) {
     const l = (await msgs()).filter(m => Date.now() - m.ts < 30 * 864e5 && ((m.to === 'all' && m.from !== u) || (Array.isArray(m.to) && m.to.includes(u)))).slice(0, 20).map(m => ({ id: m.id, t: m.t, f: m.f || '', g: m.g, ts: m.ts })); const w = Date.now() - admW < 20e3 ? { w: 1 } : {}, z = obj(d.z); if (frP.size > 5000) frP.clear(); frP.set(u, { t: Date.now(), i: Number.isInteger(z.i) && z.i >= 0 && z.i < 100 ? z.i : -1, w: /^[a-z]$/.test(z.w) ? z.w : 'm' }); return Object.assign({ l, me: u, fr: await frCnt(u), inv: frInv(u) }, w, spyOf(u) ? { sp: spyOf(u) } : {}, ADMIN && u === ADMIN ? { adm: 1 } : {});
   }
   if (name === 'fr') return friends(u, d);
+  if (name === 'webstat') return !ADMIN || u !== ADMIN ? { err: 'forbidden' } : WS ? WS.get() : { err: 'unknown' };
   if (name === 'adm') return admin(u, d);
   if (name === 'logout') { frP.delete(u); await KV.del('fu:t:' + sha(d.tok)); whoC.delete('fu:t:' + sha(d.tok)); return { ok: 1 }; }
   return { err: 'unknown' };
@@ -250,6 +274,11 @@ async function api(name, d, ip) {
 // ---------------- ranked (hledání soupeřů, rating, sezóny) ----------------
 let RK = null;
 try { RK = require('./ranked.js')({ KV, who, rooms, room, broadcast, drop, keyOf, rate, persist: !!UP_URL || !process.env.RENDER }); } catch (e) { console.error('ranked se nespustil:', e.message); }
+
+// ---------------- statistiky webu (počty návštěv, spuštění bety a stažení) ----------------
+let WS = null;
+try { WS = require('./webstat.js')({ KV, redis: UP_URL ? redis : null, rate }); } catch (e) { console.error('statistiky webu se nespustily:', e.message); }
+if (WS) process.once('SIGTERM', () => { const end = () => process.exit(0); setTimeout(end, 5e3); WS.flush().then(end, end); }); // Render server uspává a restartuje, počty se před tím uloží
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8', '.mp4': 'video/mp4' };
 // Ven se dávají jen soubory hry, nic jiného ze složky serveru.
@@ -320,8 +349,8 @@ function handle(req, res) {
 
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); res.end(); return; }
   if (u.pathname === '/spravce/') { res.writeHead(302, { Location: '/spravce' }); res.end(); return; }
-  const f = u.pathname === '/' || u.pathname === '/spravce' ? '/index.html' : u.pathname;
-  if (!PUB.test(f)) { res.writeHead(404); res.end('Nenalezeno'); return; }
+  const f = u.pathname === '/' || u.pathname === '/spravce' ? '/index.html' : u.pathname === '/statistiky' ? '/statistiky.html' : u.pathname;
+  if (!PUB.test(f) && f !== '/statistiky.html') { res.writeHead(404); res.end('Nenalezeno'); return; }
   const fp = path.join(DIR, f);
   fs.readFile(fp, (e, data) => {
     if (e) { res.writeHead(404); res.end('Nenalezeno'); return; }

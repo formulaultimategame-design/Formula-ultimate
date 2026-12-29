@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Statistiky webu | Formula Ultimate</title>
+<link rel="icon" href="icon-192.png">
+<style>
+:root{color-scheme:dark;--navy:#0B0E20;--panel:#12183A;--line:#27326B;--yel:#FFD43B;--bar:#6D8BFF;--ink:#fff;--mut:#B7C1E6}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--navy);color:var(--ink);font:500 16px/1.45 system-ui,"Segoe UI",sans-serif}
+main,header{max-width:1180px;margin:auto;padding:0 max(16px,3vw)}
+header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding-top:26px;padding-bottom:20px}
+h1,h2,p,table{margin:0}h1{font-size:clamp(26px,4vw,38px);font-style:italic;font-weight:800;text-transform:uppercase;line-height:1.05}
+h2{font-size:17px;font-weight:700}
+button,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.seg{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg button{min-height:44px;padding:0 16px;border:0;background:none;color:var(--mut)}.seg button[aria-pressed=true]{background:var(--yel);color:var(--navy);font-weight:700}
+.g{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));margin-bottom:16px}
+.c{background:var(--panel);border-radius:12px;padding:18px 20px}
+.big{font-size:46px;font-weight:800;line-height:1.15}.sub{color:var(--mut);font-size:15px}
+.plot{position:relative;height:130px;margin-top:40px;display:flex;align-items:flex-end;gap:2px;border-bottom:1px solid var(--line)}
+.plot i{flex:1;height:100%;display:flex;align-items:flex-end}.plot i::before{content:"";width:100%;max-width:24px;margin:auto;margin-bottom:0;height:var(--h);background:var(--bar);border-radius:4px 4px 0 0}
+.plot i.on::before{background:var(--yel)}
+.max{position:absolute;right:0;top:-24px;font-size:13px;color:var(--mut);pointer-events:none}
+.ax{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);margin-top:6px}
+.tip{position:absolute;bottom:calc(100% + 5px);transform:translateX(-50%);background:#fff;color:var(--navy);border-radius:7px;padding:4px 10px;font-size:14px;white-space:nowrap;pointer-events:none;z-index:2}
+.row{display:grid;grid-template-columns:130px 1fr 48px;gap:12px;align-items:center;margin-top:10px;font-size:15px}
+.row b{height:12px;min-width:3px;width:var(--w);background:var(--bar);border-radius:0 4px 4px 0}.row span:last-child,td+td,th+th{text-align:right;font-variant-numeric:tabular-nums}
+summary{cursor:pointer;font-weight:700;min-height:28px}table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;padding:7px 4px;border-bottom:1px solid var(--line)}th{color:var(--mut);font-weight:500}
+.note{color:var(--mut);font-size:14px;margin:20px 0 40px;max-width:75ch}
+form{max-width:400px;display:grid;gap:14px;margin:4vh auto}form input{width:100%;min-height:48px;margin-top:5px;padding:0 14px;background:var(--navy);border:1px solid #5265b5;border-radius:9px}
+.y{min-height:50px;border:0;border-radius:9px;background:var(--yel);color:var(--navy);font-weight:800}.txt{min-height:44px;border:0;background:none;color:var(--mut);text-decoration:underline}
+#msg{margin-bottom:16px}
+</style>
+</head>
+<body>
+<header><h1>Statistiky webu</h1>
+  <div class="seg" id="seg" hidden><button data-n="7">7 dní</button><button data-n="30">30 dní</button><button data-n="90">90 dní</button></div></header>
+<main>
+  <p id="msg" role="status">Načítám…</p>
+  <form class="c" id="log" hidden>
+    <p>Přihlas se svým účtem správce ze hry.</p>
+    <label>Jméno<input id="u" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+    <label>Heslo<input id="p" type="password" autocomplete="current-password" required></label>
+    <button class="y">Přihlásit</button>
+  </form>
+  <div id="out" hidden>
+    <div class="g" id="cards"></div>
+    <div class="g"><section class="c"><h2>Odkud návštěvníci přišli</h2><p class="sub">Od začátku počítání</p><div id="src"></div></section>
+    <section class="c"><h2>Na čem web otevřeli</h2><p class="sub">Od začátku počítání</p><div id="dev"></div></section></div>
+    <details class="c"><summary>Čísla po dnech</summary><table><thead><tr><th>Den</th><th>Návštěvy</th><th>Hra</th><th>Stažení</th></tr></thead><tbody id="tb"></tbody></table></details>
+    <p class="note">Návštěva je otevření stránky zvenku, obnovení stránky ani návrat ze hry se nepočítají. Stejný člověk, který přijde dvakrát, se počítá dvakrát. Spuštění hry je otevření hry v prohlížeči. Stažení je kliknutí na tlačítko, takže nepozná, jestli se soubor stáhl celý. Nic osobního se neukládá.</p>
+    <button class="txt" id="off" hidden>Odhlásit</button>
+  </div>
+</main>
+<script>
+'use strict';
+const $=i=>document.getElementById(i),el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||'';v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){return''}};
+const K=[['v','Návštěvy webu'],['b','Spuštění hry'],['d','Stažení pro Windows']];
+const SRC={x:'Přímo nebo neznámo',yt:'YouTube',tt:'TikTok',ig:'Instagram',dc:'Discord',g:'Vyhledávač',o:'Jiný web'},DEV={p:'Počítač',t:'Telefon, tablet'};
+const nf=n=>n.toLocaleString('cs-CZ'),dd=s=>{const[,m,d]=s.split('-');return+d+'. '+ +m+'.'};
+let D=null,N=30;
+const post=async(n,b)=>(await fetch('/api/'+n,{method:'POST',body:JSON.stringify(b)})).json();
+const say=t=>{$('msg').textContent=t;$('msg').hidden=!t};
+function login(t){D=null;$('out').hidden=$('seg').hidden=true;$('log').hidden=false;say(t||'')}
+async function load(){
+  let bad='';
+  /* přihlášení ze hry ve stejném prohlížeči platí i tady */
+  for(const k of['fu_tok','fu_stok']){const tok=LS(k);if(!tok)continue;
+    const r=await post('webstat',{tok});
+    if(r.today){D=r;say('');$('log').hidden=true;$('out').hidden=$('seg').hidden=false;$('off').hidden=k!='fu_stok';draw();return}
+    if(r.err=='auth'){if(k=='fu_stok')LS(k,null)}else if(r.err=='forbidden')bad='Tenhle účet není správce hry.';else throw Error(r.err)}
+  login(bad)}
+const go=()=>load().catch(()=>say('Server teď neodpovídá nebo se probouzí. Zkouším to znovu…')||setTimeout(go,8000));
+function days(n){const t=new Date(D.today+'T12:00:00Z');return Array.from({length:n},(_,i)=>new Date(t-(n-1-i)*864e5).toISOString().slice(0,10))}
+function chart(k,ds){
+  const v=ds.map(d=>(D.d[d]||{})[k]||0),m=Math.max(1,...v),tip=el('div',{className:'tip',hidden:true}),p=el('div',{className:'plot',tabIndex:0});
+  p.setAttribute('role','img');p.setAttribute('aria-label','Graf po dnech, čísla jsou v tabulce dole');
+  const b=v.map(x=>{const i=el('i');i.style.setProperty('--h',x?Math.max(3,x/m*100)+'%':'0');return i});let at=-1;
+  const show=i=>{if(at>=0)b[at].classList.remove('on');at=i;tip.hidden=i<0;if(i<0)return;b[i].classList.add('on');tip.textContent=dd(ds[i])+': '+nf(v[i]);tip.style.left=Math.min(88,Math.max(12,(i+.5)/v.length*100))+'%'};
+  p.onpointermove=p.onpointerdown=e=>{const r=p.getBoundingClientRect();show(Math.min(v.length-1,Math.max(0,Math.floor((e.clientX-r.left)/r.width*v.length))))};
+  p.onpointerleave=p.onblur=()=>show(-1);p.onkeydown=e=>{const s={ArrowLeft:-1,ArrowRight:1}[e.key];if(s){e.preventDefault();show(Math.min(v.length-1,Math.max(0,(at<0?v.length:at)+s)))}};
+  p.append(...b,tip);if(Math.max(...v)>0)p.append(el('span',{className:'max',textContent:'nejvíc '+nf(m)}));
+  return[p,el('div',{className:'ax'},el('span',{textContent:dd(ds[0])}),el('span',{textContent:'dnes'}))]}
+function bars(box,o,names){const l=Object.keys(names).map(k=>[names[k],o[k]||0]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]),m=l.length?l[0][1]:1;
+  box.replaceChildren(...(l.length?l.map(([n,c])=>{const b=el('b');b.style.setProperty('--w',c/m*100+'%');return el('div',{className:'row'},el('span',{textContent:n}),b,el('span',{textContent:nf(c)}))}):[el('p',{className:'sub',textContent:'Zatím nic.'})]))}
+function draw(){
+  for(const b of $('seg').children)b.setAttribute('aria-pressed',String(+b.dataset.n==N));
+  const ds=days(N),sum=(k,l)=>l.reduce((a,d)=>a+((D.d[d]||{})[k]||0),0);
+  $('cards').replaceChildren(...K.map(([k,n])=>el('section',{className:'c'},el('h2',{textContent:n}),el('div',{className:'big',textContent:nf(sum(k,ds))}),
+    el('p',{className:'sub',textContent:'Dnes '+nf(sum(k,[D.today]))+', celkem '+nf(sum(k,Object.keys(D.d)))}),...chart(k,ds))));
+  bars($('src'),D.s.v||{},SRC);bars($('dev'),D.m.v||{},DEV);
+  $('tb').replaceChildren(...[...ds].reverse().map(d=>el('tr',{},el('td',{textContent:dd(d)}),...K.map(([k])=>el('td',{textContent:nf((D.d[d]||{})[k]||0)})))))}
+$('seg').onclick=e=>{const n=+e.target.dataset.n;if(n){N=n;draw()}};
+$('log').onsubmit=async e=>{e.preventDefault();say('Přihlašuji…');try{const r=await post('login',{u:$('u').value,p:$('p').value});if(!r.tok)return say(r.err||'Přihlášení se nepovedlo.');$('p').value='';LS('fu_stok',r.tok);await load()}catch(x){say('Server neodpovídá, zkus to za chvíli.')}};
+$('off').onclick=()=>{post('logout',{tok:LS('fu_stok')}).catch(()=>{});LS('fu_stok',null);login('')};
+setInterval(()=>{if(D&&!document.hidden)load().catch(()=>{})},60000);
+go();
+</script>
+</body>
+</html>
