@@ -46,7 +46,7 @@ function drop(name, id) {
 const clean = s => (typeof s === 'string' ? s : '').slice(0, 48).replace(/[^\w@.\-]/g, '');
 // Hráče v místnosti určuje veřejné id, měnit nebo odpojit ho smí jen ten, kdo zná jeho tajný klíč.
 const keyOf = s => { const k = typeof s === 'string' ? s.slice(0, 80) : ''; return k ? crypto.createHash('sha256').update(k).digest('hex') : ''; };
-const PRK = new Set(['me', 'ev', 'host', 'hub', 'car', 'hit', 'ai', 'sc']);
+const PRK = new Set(['me', 'ev', 'host', 'hub', 'car', 'hit', 'ai', 'sc', 'wt', 'rv', 'rm', 'af']);
 // Omezení počtu požadavků: klíč -> {n, t}
 const hits = new Map();
 function rate(k, max, ms) { const now = Date.now(); let h = hits.get(k); if (!h || now - h.t > ms) { h = { n: 0, t: now, ms }; hits.set(k, h); } return ++h.n > max; }
@@ -137,7 +137,51 @@ async function admin(u, d) {
     const id = 'm' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'), f = String(parse(await KV.get('fu:u:' + u)).n || u).slice(0, 16);
     await KV.hset('fu:adm:msg', id, JSON.stringify({ t, to, from: u, f, g: { m: Math.floor(num(g.m, 100000)), c: [0, 1, 2, 3].includes(g.c) ? g.c : null, l: g.l === 'og' ? 'og' : null }, ts: Date.now() })); msgNew(); return { ok: 1, id };
   }
+  if (d.op === 'badge') { const id = clean(d.id), k = keyOf(d.k); if (!id || !k) return { err: 'bad' }; if (admP.size > 20) admP.delete(admP.keys().next().value); admP.set(id, { k }); badge(id); return { ok: 1 }; }
+  if (d.op === 'spec') { const id = typeof d.id === 'string' ? d.id : ''; if (id === u || !(await KV.get('fu:u:' + id))) return { err: 'bad' }; const c = spyOf(id) || 'wt-' + crypto.randomBytes(10).toString('hex'); spies.set(id, { c, t: Date.now() }); return { ok: 1, c }; }
+  if (d.op === 'unspec') { spies.delete(d.id); return { ok: 1 }; }
   if (d.op === 'del') { if (typeof d.id === 'string') await KV.hdel('fu:adm:msg', d.id); msgNew(); return { ok: 1 }; }
+  return { err: 'bad' };
+}
+// ---------------- nápis Správce u jména ----------------
+// Značku adm do údajů v místnosti přidává jen server, a to spojení, které správce potvrdil svým účtem. Hráč si ji sám nastavit nemůže.
+const admP = new Map(); // id spojení -> {k, t}
+const isAdmP = (id, key) => { const a = admP.get(id); return !!a && a.k === key; };
+const badge = id => { for (const r of rooms.values()) { const p = r.peers.get(id); if (p && isAdmP(id, p.key) && !p.presence.adm) { p.presence = Object.assign({}, p.presence, { adm: 1 }); p.v++; if (p.chg) p.chg.add('adm'); broadcast(r); } } };
+// ---------------- sledování hráče správcem ----------------
+// Správce dostane náhodný kód místnosti, hráč ho najde ve svých zprávách. Kód platí jen, dokud se správce dívá.
+const spies = new Map(); // účet hráče -> {c, t}
+const spyOf = u => { const s = spies.get(u); if (!s) return null; if (Date.now() - s.t > 45e3) { spies.delete(u); return null; } return s.c; };
+const spyRoom = name => { for (const u of [...spies.keys()]) if ('r-' + spyOf(u) === name) return true; return false; };
+// ---------------- přátelé ----------------
+// fu:fr:<účet> = {účet druhého: {s, t, n}}; s: f přítel, in přišlá žádost, out odeslaná, no odmítnutá (dál už neruší)
+const frC = new Map(), frP = new Map(), frI = new Map(); // seznamy v paměti, kdo je online, pozvánky
+const frGet = async u => { let o = frC.get(u); if (o) return o; const a = await KV.hgetall('fu:fr:' + u); o = frC.get(u); if (o) return o; o = new Map(); for (const k in a) { const v = parse(a[k]); if (v.s) o.set(k, v); } if (frC.size > 3000) frC.clear(); frC.set(u, o); return o; };
+const frSet = async (u, x, s, n) => { const o = await frGet(u); if (!s) { if (o.delete(x)) await KV.hdel('fu:fr:' + u, x); return; } const v = { s, t: Date.now(), n }; o.set(x, v); await KV.hset('fu:fr:' + u, x, JSON.stringify(v)); };
+const frN = async u => String(parse(await KV.get('fu:u:' + u)).n || u);
+const frInv = u => (frI.get(u) || []).filter(i => Date.now() - i.t < 5 * 60e3);
+const frCnt = async u => { let n = 0; for (const v of (await frGet(u)).values()) if (v.s === 'in') n++; return n; };
+async function friends(u, d) {
+  const o = await frGet(u);
+  if (d.op === 'list') { const now = Date.now(), l = []; for (const [id, v] of o) { if (v.s === 'no') continue; const p = v.s === 'f' && frP.get(id), on = !!p && now - p.t < 40e3; l.push({ id, n: v.n || id, s: v.s, on: on ? 1 : 0, i: on ? p.i : -1, w: on ? p.w : '', ...(ADMIN && id === ADMIN ? { adm: 1 } : {}) }); } return { l, inv: frInv(u) }; }
+  if (rate('fr|' + u, 60, 60e3)) return { err: 'rate' };
+  if (d.op === 'add') {
+    const x = (typeof d.n === 'string' ? d.n : '').trim().toLowerCase(); if (!UNAME.test(x)) return { err: 'nouser' }; if (x === u) return { err: 'self' };
+    if (rate('fra|' + u, 20, 3600e3)) return { err: 'rate' };
+    const m = o.get(x); if (m && m.s === 'f') return { err: 'already' };
+    const raw = await KV.get('fu:u:' + x); if (!raw) return { err: 'nouser' }; const n = String(parse(raw).n || x), q = await frGet(x), h = q.get(u), me = await frN(u);
+    if (m && m.s === 'in' || h && h.s === 'out') { await frSet(u, x, 'f', n); await frSet(x, u, 'f', me); return { ok: 1, f: 1, n }; }
+    let a = 0, b = 0; for (const v of o.values()) if (v.s !== 'no' && v.s !== 'in') a++; for (const v of q.values()) if (v.s === 'in') b++; if (a >= 100 || b >= 50) return { err: 'full' };
+    await frSet(u, x, 'out', n); if (!h) await frSet(x, u, 'in', me); return { ok: 1, n };
+  }
+  const x = typeof d.id === 'string' ? d.id : '', m = o.get(x); if (!m) return { err: 'bad' };
+  if (d.op === 'yes') { if (m.s !== 'in') return { err: 'bad' }; await frSet(u, x, 'f', m.n); await frSet(x, u, 'f', await frN(u)); return { ok: 1 }; }
+  if (d.op === 'no') { if (m.s !== 'in') return { err: 'bad' }; await frSet(u, x, 'no', m.n); return { ok: 1 }; }
+  if (d.op === 'del') { if (m.s !== 'f' && m.s !== 'out') return { err: 'bad' }; await frSet(u, x, null); const h = (await frGet(x)).get(u); if (h && h.s !== 'no') await frSet(x, u, null); return { ok: 1 }; }
+  if (d.op === 'inv') {
+    const c = String(d.c || ''), k = String(d.r || ''); if (m.s !== 'f' || !/^fu-[a-z0-9]{3,12}$/.test(c) || !/^fu-[a-z0-9-]{3,33}$/.test(k)) return { err: 'bad' };
+    frI.set(x, [{ f: u, n: await frN(u), c, r: k, t: Date.now() }, ...frInv(x).filter(i => i.f !== u)].slice(0, 5)); return { ok: 1 };
+  }
   return { err: 'bad' };
 }
 const lbRate = new Map();
@@ -182,7 +226,7 @@ async function api(name, d, ip) {
       all[id] = JSON.stringify({ n, c, t: old && old.t < t ? old.t : t });
       const rows = lbRows(all, m); return { ok: 1, rank: rows.findIndex(r => r.id === id) + 1, best: old && old.t < t ? old.t : t };
     }
-    const acc = await who(d.tok), myId = acc ? 'u:' + acc : ''; const rows = lbRows(await KV.hgetall(key), m), mi = rows.findIndex(r => r.id === myId); return { rows: rows.slice(0, 50).map(r => ({ n: r.n, c: r.c, nat: r.nat || '', t: r.t, me: r.id === myId ? 1 : 0 })), total: rows.length, rank: mi + 1, mine: mi >= 0 ? rows[mi].t : 0 };
+    const acc = await who(d.tok), myId = acc ? 'u:' + acc : ''; const rows = lbRows(await KV.hgetall(key), m), mi = rows.findIndex(r => r.id === myId); return { rows: rows.slice(0, 50).map(r => ({ n: r.n, c: r.c, nat: r.nat || '', t: r.t, me: r.id === myId ? 1 : 0, ...(ADMIN && r.id === 'u:' + ADMIN ? { adm: 1 } : {}) })), total: rows.length, rank: mi + 1, mine: mi >= 0 ? rows[mi].t : 0 };
   }
   const u = await who(d.tok); if (!u) return { err: 'auth' };
   if (name === 'load') { const raw = await KV.get('fu:u:' + u); let n = u; try { n = JSON.parse(raw).n; } catch (e) {} const h = await KV.hgetall('fu:p:' + u), data = {}; for (const k in h) { try { data[k] = JSON.parse(h[k]); } catch (e) {} } return { u: n, data }; }
@@ -193,12 +237,13 @@ async function api(name, d, ip) {
     await KV.hset('fu:p:' + u, k, JSON.stringify({ v, t })); return { ok: 1 };
   }
   if (name === 'stget') return { o: parse((await KV.hgetall('fu:adm:st'))[u]) };
-  if (name === 'stput') { if (rate('st|' + u, 30, 60e3)) return { err: 'rate' }; const n = parse(await KV.get('fu:u:' + u)).n || u; await KV.hset('fu:adm:st', u, JSON.stringify(statOf(d.o, n))); return Date.now() - admW < 20e3 ? { ok: 1, w: 1 } : { ok: 1 }; }
+  if (name === 'stput') { if (rate('st|' + u, 30, 60e3)) return { err: 'rate' }; const n = parse(await KV.get('fu:u:' + u)).n || u; await KV.hset('fu:adm:st', u, JSON.stringify(statOf(d.o, n))); return Object.assign({ ok: 1 }, Date.now() - admW < 20e3 ? { w: 1 } : {}, spyOf(u) ? { sp: spyOf(u) } : {}); }
   if (name === 'inbox') { // hráč dostane jen zprávy pro všechny a pro sebe, bez seznamu ostatních příjemců
-    const l = (await msgs()).filter(m => Date.now() - m.ts < 30 * 864e5 && ((m.to === 'all' && m.from !== u) || (Array.isArray(m.to) && m.to.includes(u)))).slice(0, 20).map(m => ({ id: m.id, t: m.t, f: m.f || '', g: m.g, ts: m.ts })); const w = Date.now() - admW < 20e3 ? { w: 1 } : {}; return Object.assign({ l, me: u }, w, ADMIN && u === ADMIN ? { adm: 1 } : {});
+    const l = (await msgs()).filter(m => Date.now() - m.ts < 30 * 864e5 && ((m.to === 'all' && m.from !== u) || (Array.isArray(m.to) && m.to.includes(u)))).slice(0, 20).map(m => ({ id: m.id, t: m.t, f: m.f || '', g: m.g, ts: m.ts })); const w = Date.now() - admW < 20e3 ? { w: 1 } : {}, z = obj(d.z); if (frP.size > 5000) frP.clear(); frP.set(u, { t: Date.now(), i: Number.isInteger(z.i) && z.i >= 0 && z.i < 100 ? z.i : -1, w: /^[a-z]$/.test(z.w) ? z.w : 'm' }); return Object.assign({ l, me: u, fr: await frCnt(u), inv: frInv(u) }, w, spyOf(u) ? { sp: spyOf(u) } : {}, ADMIN && u === ADMIN ? { adm: 1 } : {});
   }
+  if (name === 'fr') return friends(u, d);
   if (name === 'adm') return admin(u, d);
-  if (name === 'logout') { await KV.del('fu:t:' + sha(d.tok)); whoC.delete('fu:t:' + sha(d.tok)); return { ok: 1 }; }
+  if (name === 'logout') { frP.delete(u); await KV.del('fu:t:' + sha(d.tok)); whoC.delete('fu:t:' + sha(d.tok)); return { ok: 1 }; }
   return { err: 'unknown' };
 }
 
@@ -236,17 +281,18 @@ function handle(req, res) {
     const name = clean(u.searchParams.get('room')), id = clean(u.searchParams.get('id')), key = keyOf(u.searchParams.get('k'));
     if (!name || !id) { res.writeHead(400); res.end(); return; }
     if (/^r-rk-/.test(name) && !(RK && RK.gate(name, id, key))) { res.writeHead(403); res.end(); return; } // do ranked závodu smí jen vylosovaní hráči
+    if (/^r-wt-/.test(name) && !spyRoom(name)) { res.writeHead(403); res.end(); return; } // sledování: jen platný kód od správce
     if ((conns.get(ip) || 0) >= MAXCONN) { res.writeHead(429); res.end(); return; }
     const r = room(name); if (!r) { res.writeHead(503); res.end(); return; }
     const was = r.peers.get(id); if (was && was.key !== key) { res.writeHead(403); res.end(); return; }
-    if (!was && r.peers.size >= (name === '@lobby' ? 200 : MAXP)) { res.writeHead(429); res.end(); return; }
+    if (!was && r.peers.size >= (name === '@lobby' ? 200 : /^r-wt-/.test(name) ? 2 : MAXP)) { res.writeHead(429); res.end(); return; }
     conns.set(ip, (conns.get(ip) || 0) + 1);
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     req.socket.setNoDelay(true);
     res.write('retry: 1000\n\n');
     const old = r.clients.get(id); if (old) { try { old.end(); } catch (e) {} }
     res.fuD = u.searchParams.get('d') === '1'; r.clients.set(id, res);
-    if (!r.peers.has(id)) r.peers.set(id, { presence: {}, v: 0, t: Date.now(), key, chg: new Set() });
+    if (!r.peers.has(id)) r.peers.set(id, { presence: isAdmP(id, key) ? { adm: 1 } : {}, v: 0, t: Date.now(), key, chg: new Set(isAdmP(id, key) ? ['adm'] : []) });
     res.write(snapshot(r)); broadcast(r);
     const ka = setInterval(() => { try { res.write(': k\n\n'); } catch (e) {} }, 15000);
     req.on('close', () => { clearInterval(ka); { const n = (conns.get(ip) || 1) - 1; if (n > 0) conns.set(ip, n); else conns.delete(ip); } if (r.clients.get(id) === res) drop(name, id); });
@@ -273,7 +319,8 @@ function handle(req, res) {
   }
 
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); res.end(); return; }
-  const f = u.pathname === '/' ? '/index.html' : u.pathname;
+  if (u.pathname === '/spravce/') { res.writeHead(302, { Location: '/spravce' }); res.end(); return; }
+  const f = u.pathname === '/' || u.pathname === '/spravce' ? '/index.html' : u.pathname;
   if (!PUB.test(f)) { res.writeHead(404); res.end('Nenalezeno'); return; }
   const fp = path.join(DIR, f);
   fs.readFile(fp, (e, data) => {
