@@ -1606,12 +1606,12 @@ if(!/iPhone|iPad|Android|Mobile/i.test(navigator.userAgent))ren.shadowMap.type=T
 /* ---------- fyzikální vykreslování: HDR prostředí, mikropovrch, jednotné osvětlení pro každý materiál ve hře ---------- */
 /* t: 0 = původní vykreslování, 1 = fyzikální materiály přímo na obrazovku, 2 = navíc celý filmový řetězec v HDR */
 const PHX={t:0,ok:null,mob:/iPhone|iPad|Android|Mobile/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches,
-u:{pbEnv:{value:null},pbIrr:{value:null},pbPrb:{value:null},pbPrP:{value:new THREE.Vector4(0,-1e5,0,0)},pbDet:{value:null},pbSun:{value:new THREE.Color()},pbAmb:{value:new THREE.Color()},pbSunV:{value:new THREE.Vector3(0,1,0)},pbUpV:{value:new THREE.Vector4(0,1,0,0)},pbC:{value:new THREE.Matrix3()},pbOut:{value:0},pbExp:{value:.95},pbNl:{value:0},pbWet:{value:0},pbPt:{value:1},pbHz:{value:new THREE.Vector4(1,1,1,0)}}};
+u:{pbEnv:{value:null},pbIrr:{value:null},pbPrb:{value:null},pbPrP:{value:new THREE.Vector4(0,-1e5,0,0)},pbDet:{value:null},pbSun:{value:new THREE.Color()},pbAmb:{value:new THREE.Color()},pbSunV:{value:new THREE.Vector3(0,1,0)},pbUpV:{value:new THREE.Vector4(0,1,0,0)},pbC:{value:new THREE.Matrix3()},pbOut:{value:0},pbExp:{value:.95},pbNl:{value:0},pbWet:{value:0},pbPt:{value:1},pbShO:{value:new THREE.Vector3()},pbHz:{value:new THREE.Vector4(1,1,1,0)}}};
 PHX.glTone=`float pbT1(float x,float c){const float m=.22,S0=.532,C2=2.137;float w0=1.-smoothstep(0.,m,x),w2=step(m+.312,x),w1=1.-w0-w2;return m*pow(max(x,0.)/m,c)*w0+x*w1+(1.-(1.-S0)*exp(-C2*(x-S0)))*w2;}
 vec3 pbTone(vec3 x,float c){
 #ifdef PB_LO
 /* totéž bez druhé křivky: přepal jen přejde do bílé */
-float m=max(x.r,max(x.g,x.b));vec3 q=mix(x,vec3(m),clamp((m-1.)*.18,0.,.6)),w0=1.-smoothstep(vec3(0.),vec3(.22),q),w2=step(vec3(.532),q);return clamp(q*mix(vec3(1.),pow(max(q,1e-4)/.22,vec3(c-1.)),w0)*(1.-w2)+(1.-.468*exp(-2.137*(q-.532)))*w2,0.,1.);
+float m=max(x.r,max(x.g,x.b));vec3 q=mix(x,vec3(m),clamp((m-1.6)*.07,0.,.4)),w0=1.-smoothstep(vec3(0.),vec3(.22),q),w2=step(vec3(.532),q);return clamp(q*mix(vec3(1.),pow(max(q,1e-4)/.22,vec3(c-1.)),w0)*(1.-w2)+(1.-.468*exp(-2.137*(q-.532)))*w2,0.,1.);
 #else
 vec3 a=vec3(pbT1(x.r,c),pbT1(x.g,c),pbT1(x.b,c));float l=max(dot(x,vec3(.2126,.7152,.0722)),1e-5),t=pbT1(l,c);vec3 b=x*(t/l);b=mix(b,vec3(t),clamp((max(b.r,max(b.g,b.b))-1.)*.8,0.,1.));return clamp(mix(a,b,.35),0.,1.);
 #endif
@@ -1626,7 +1626,7 @@ return mix(c*12.92,1.055*pow(max(c,vec3(.0031308)),vec3(.41667))-.055,step(vec3(
 `;
 {const C=THREE.ShaderChunk,E=`
 #ifdef PBR
-uniform samplerCube pbEnv,pbIrr,pbPrb;uniform vec4 pbPrP,pbUpV,pbHz;uniform sampler2D pbDet;uniform vec3 pbSun,pbAmb,pbSunV;uniform mat3 pbC;uniform float pbOut,pbExp,pbNl,pbWet,pbPt;
+uniform samplerCube pbEnv,pbIrr,pbPrb;uniform vec4 pbPrP,pbUpV,pbHz;uniform sampler2D pbDet;uniform vec3 pbSun,pbAmb,pbSunV;uniform mat3 pbC;uniform vec3 pbShO;uniform float pbOut,pbExp,pbNl,pbWet,pbPt;
 vec3 pbLin(vec3 c){c=max(c,vec3(0.));return c*(c*(c*.305306+.682171)+.012523);}
 #endif
 `;
@@ -1664,6 +1664,7 @@ else gl_FragColor.a=pbMask;
 #endif
 #else
 `+C.fog_fragment+'\n#endif\n';
+C.shadowmap_vertex=C.shadowmap_vertex.replace('vDirectionalShadowCoord[ i ] = directionalShadowMatrix','\n#ifdef PB_CAR\nshadowWorldPosition.xyz-=pbShO;\n#endif\nvDirectionalShadowCoord[ i ] = directionalShadowMatrix');
 C.normal_fragment_begin=C.normal_fragment_begin.replace('float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;','#ifdef PB_FRONT\nfloat faceDirection=1.;\n#else\nfloat faceDirection = gl_FrontFacing ? 1.0 : - 1.0;\n#endif');
 C.lights_phong_pars_fragment+=`
 #ifdef PBR
@@ -1678,7 +1679,7 @@ if(s.a>.45&&s.coat<=0.){D+=c*nl*s.dif;return;}
 #endif
 vec3 H=normalize(L+V);float nh=saturate(dot(N,H)),f=pow(1.-saturate(dot(V,H)),5.);vec3 F=s.f0+(1.-s.f0)*f;
 float vis=.5/max(mix(2.*nl*nv,nl+nv,s.a),1e-4),k=min(pbG(nh,s.a2)*vis,60.);vec3 e=c*nl;D+=e*s.dif*(1.-F);S+=e*F*k*PI;
-if(s.coat>0.){float fc=(.04+.96*f)*s.coat;S=S*(1.-fc)+e*fc*min(pbG(nh,.0009)*vis,220.);}}
+if(s.coat>0.){float fc=(.04+.96*f)*s.coat;S=S*(1.-fc)*.3+e*fc*min(pbG(nh,.0009)*vis,220.);}}
 /* mapa mikropovrchu (rg = sklon, b = výška, a = drsnost) promítnutá ze tří stran */
 #ifdef PB_LO
 /* telefon: stačí promítnutí z převažující strany, tedy jedno čtení místo tří */
@@ -1767,14 +1768,14 @@ else if(m.emissiveMap){r=.32;d=[.05,.4,.1,0]}
 return[r,t,c,...d]};
 const comp=(m,u)=>function(sh,ren_){if(PHX.t<1||skip(m)){if(u)u.call(m,sh,ren_);return}
 let df='#define PBR\n'+(PHX.mob?'#define PB_LO\n':''),lit=m.isMeshLambertMaterial||m.isMeshPhongMaterial;if(lit){df+='#define PB_LIT\n';if(m.isMeshLambertMaterial){sh.vertexShader=SL.phong.vertexShader;sh.fragmentShader=SL.phong.fragmentShader;const a=SL.phong.uniforms;for(const k in a)if(!sh.uniforms[k])sh.uniforms[k]={value:a[k].value&&a[k].value.clone?a[k].value.clone():a[k].value}}
-const p=par(m);sh.uniforms.pbM={value:new THREE.Vector4(p[0],p[1],p[2],0)};sh.uniforms.pbD={value:new THREE.Vector4(p[3],p[4],p[5],p[6])};
+const p=par(m);if(p[2]>0)df+='#define PB_CAR\n';sh.uniforms.pbM={value:new THREE.Vector4(p[0],p[1],p[2],0)};sh.uniforms.pbD={value:new THREE.Vector4(p[3],p[4],p[5],p[6])};
 sh.fragmentShader=sh.fragmentShader.replace('#include <envmap_fragment>','').replace('#include <lights_phong_fragment>',THREE.ShaderChunk.pbr_lights).replace('#include <lights_fragment_begin>','').replace('#include <lights_fragment_maps>','').replace('#include <lights_fragment_end>','')}
 else{const g=m.userData.pbg||(m.blending==THREE.AdditiveBlending?1.8:1);df+='#define PB_GAIN '+g.toFixed(2)+'\n';if(m.blending==THREE.AdditiveBlending)df+='#define PB_ADD\n'}
 if(u){u.call(m,sh,ren_);if(/gl_FrontFacing \\\)/.test(u.toString()))df+='#define PB_FRONT\n';sh.fragmentShader=sh.fragmentShader.replace(/gl_FragColor\.rgb\+=gSky[^;]*;/g,'')}
 if(lit){if(sh.fragmentShader.includes('gQ='))df+='#define PB_ROAD\n';if(sh.fragmentShader.includes('gWm='))df+='#define PB_GND\n';if(!m.transparent)df+='#define PB_MASK\n'}
 Object.assign(sh.uniforms,PHX.u);sh.vertexShader=df+sh.vertexShader;sh.fragmentShader=df+sh.fragmentShader};
 Object.defineProperty(Q,'onBeforeCompile',{configurable:true,get(){return this._oc||(this._oc=(f=>{f.base=null;return f})(comp(this,null)))},set(f){const u=f&&'base'in f?f.base:f;this._oc=comp(this,u);this._oc.base=u}});
-Object.defineProperty(Q,'customProgramCacheKey',{configurable:true,get(){const m=this;return()=>{const b=m._oc&&m._oc.base;return(PHX.t<1?'o':'p'+(m.transparent?1:0)+(m.blending==THREE.AdditiveBlending?'a':'')+(m.userData.pbg||''))+(m._ck?m._ck():b?b.toString():'')}},set(f){this._ck=f}})}
+Object.defineProperty(Q,'customProgramCacheKey',{configurable:true,get(){const m=this;return()=>{const b=m._oc&&m._oc.base;return(PHX.t<1?'o':'p'+(m.transparent?1:0)+(m.blending==THREE.AdditiveBlending?'a':'')+(m.userData.pbg||'')+(par(m)[2]>0?'k':''))+(m._ck?m._ck():b?b.toString():'')}},set(f){this._ck=f}})}
 /* mikropovrch: jedna opakovatelná mapa 256x256 spočítaná při startu */
 PHX.detail=()=>{const n=256,h=new Float32Array(n*n);let s=91;const rn=()=>(s=(s*16807)%2147483647)/2147483647;
 for(let k=0;k<2600;k++){const cx=rn()*n,cy=rn()*n,r=1.6+rn()*rn()*5.5,a=.35+rn()*.65,R=Math.ceil(r);for(let j=-R;j<=R;j++)for(let i=-R;i<=R;i++){const d=Math.hypot(i,j)/r;if(d<1){const o=((cy+j+n|0)%n)*n+((cx+i+n|0)%n);h[o]=Math.max(h[o],a*Math.sqrt(1-d*d))}}}
@@ -5281,7 +5282,7 @@ function pbSet(){const t=pbTier();if(t===PHX.t)return;const a=PHX.t>0,b=t>0;PHX.
 function pxFx(){return PHX.t>1&&!PX.off&&!S.split&&(CMOB?CFG.q==2&&!GQ.hi:CFG.q==2||GQ.fx<2)}
 /* paměť grafické karty se uvolní, když efekty nejsou potřeba */
 function pxFree(){if(!PX.on||!PX.w)return;PX.w=0;for(const t of[PX.full,PX.li,PX.mb,PX.ao,PX.ray,...PX.h,...PX.b,...PX.c])t.dispose()}
-function pxRender(dt){pbSet();if(!pxFx()||!pxInit()){PX.cut=1;pxFree();PHX.u.pbOut.value=0;PHX.u.pbPrP.value.w=0;pxCss();if(FQ.sh){/* stín stačí na slabším telefonu každý druhý snímek */ren.shadowMap.autoUpdate=false;ren.shadowMap.needsUpdate=!!(FQ.t^=1)}return ren.render(scene,cam)}
+function pxRender(dt){pbSet();if(!pxFx()||!pxInit()){PX.cut=1;pxFree();PHX.u.pbOut.value=0;PHX.u.pbPrP.value.w=0;pxCss();if(FQ.sh){/* stín stačí na slabším telefonu každý druhý snímek */ren.shadowMap.autoUpdate=false;ren.shadowMap.needsUpdate=!!(FQ.t^=1);const o=PHX.u.pbShO.value,b=FQ.b||(FQ.b=new THREE.Vector3());if(FQ.t||!pl){if(pl)b.copy(pl.car.position);o.set(0,0,0)}else o.copy(pl.car.position).sub(b)}else PHX.u.pbShO.value.set(0,0,0);return ren.render(scene,cam)}
 try{pxDraw(dt)}catch(e){console.warn('px',e);PX.off=1;PHX.u.pbOut.value=0;ren.setRenderTarget(null);ren.render(scene,cam)}}
 const PXJ=[...Array(8)].map((_,i)=>{const h=(n,b)=>{let f=1,r=0;while(n){f/=b;r+=f*(n%b);n=n/b|0}return r};return[h(i+1,2)-.5,h(i+1,3)-.5]});
 function pxDraw(dt){const z=ren.getDrawingBufferSize(PX.z),w=z.x,h=z.y;if(PX.w!=w||PX.h_!=h){PX.w=w;PX.h_=h;PX.cut=1;for(const t of[PX.full,PX.li,PX.h[0],PX.h[1],PX.mb])t.setSize(w,h);PX.ao.setSize(Math.max(2,w>>1),Math.max(2,h>>1));PX.b.forEach((t,i)=>t.setSize(Math.max(2,w>>i+1),Math.max(2,h>>i+1)));PX.c.forEach((t,i)=>t.setSize(Math.max(2,w>>i+1),Math.max(2,h>>i+1)));PX.ray.setSize(Math.max(2,w>>2),Math.max(2,h>>2));PX.ev.forEach(t=>t.setSize(1,1))}
@@ -6413,14 +6414,14 @@ const FR={l:[],inv:[],n:0,ok:0,t:0,pg:{},pend:'',sent:{},seen:{},cur:null,my:nul
 const frOn=()=>adDb()&&!!SY.base||adSrv(),frW=()=>{const t=S.mode!='menu'&&!WT.on&&!TL.on;return{i:t?CUR:-1,w:t?(S.mp?'o':'t'):MP.named&&!WT.on?'o':'m'}};
 /* ---- claude.ai ---- */
 const frD=()=>{const m=FR.my||(FR.my={out:{},no:{},rm:{},inv:{}});for(const k of['out','no','rm','inv'])if(!cO(m[k]))m[k]={};return m};
-async function frPut(){const m=frD(),z=frW(),v=Date.now();for(const k in m.inv)if(v-(+m.inv[k].t||0)>3e5)delete m.inv[k];FR.sv=v;await SY.db.doc('fr/'+SY.uid).set({n:String(S.pname||ACC.u||accName()).slice(0,16),nat:natMe(),out:m.out,no:m.no,rm:m.rm,inv:m.inv,s:v,i:z.i,w:z.w})}
+async function frSav(){const m=frD(),z=frW(),v=Date.now();for(const k in m.inv)if(v-(+m.inv[k].t||0)>3e5)delete m.inv[k];FR.sv=v;await SY.db.doc('fr/'+SY.uid).set({n:String(S.pname||ACC.u||accName()).slice(0,16),nat:natMe(),out:m.out,no:m.no,rm:m.rm,inv:m.inv,s:v,i:z.i,w:z.w})}
 function frCalc(){const me=SY.uid,m=frD(),L=[],I=[],v=Date.now();for(const id in FR.all){if(id===me)continue;const o=cO(FR.all[id])||{},O=cO(o.out)||{},a=+m.out[id]||0,b=+O[me]||0,n=cS(o.n,16)||'?',no=+m.no[id]||0,rm=+m.rm[id]||0,hr=+((cO(o.rm)||{})[me])||0;let s='';if(a&&b)s='f';else if(b&&!no&&b>rm)s='in';else if(a&&a>hr)s='out';if(!s)continue;const on=s=='f'&&v-(+o.s||0)<15e4;L.push({id,n,s,on:on?1:0,i:on?cI(o.i,-1,99,-1):-1,w:on?cS(o.w,1):''});if(s=='f'){const q=cO((cO(o.inv)||{})[me]);if(q&&v-(+q.t||0)<3e5)I.push({f:id,n,c:cS(q.c,20),r:cS(q.r,40),t:+q.t})}}FR.l=L;FR.inv=I;frGot()}
 /* ---- společné ---- */
 function frGot(){FR.ok=1;FR.n=FR.l.filter(x=>x.s=='in').length;frBdg();frAsk();if(!$('frd').hidden)frDraw()}
 async function frLoad(){if(!frOn()||adDb())return;try{const j=await accCall('fr',{tok:ACC.tok,op:'list'});if(j.err)throw 0;FR.l=j.l||[];FR.inv=j.inv||[];frGot()}catch(e){if(!FR.ok){FR.note=EN?'The list could not be loaded.':'Seznam se nepodařilo načíst.';if(!$('frd').hidden)frDraw()}}}
 const FRE={nouser:EN?'There is no player with this name.':'Hráč s tímhle jménem tu není.',self:EN?'That is you.':'To jsi ty.',already:EN?'You are already friends.':'Tohohle hráče už v přátelích máš.',rate:EN?'Too many requests, try again later.':'Moc žádostí najednou, zkus to později.',full:EN?'The list is full.':'Seznam je plný.'};
 async function frDo(op,d){if(FR.bz)return;FR.bz=1;FR.note='';let ok=0;try{if(adDb()){const m=frD(),v=Date.now(),id=d.id;if(op=='add'){const q=d.n.trim().toLowerCase(),H=d.id?[d.id]:Object.keys(FR.all).filter(i=>i!==SY.uid&&cS((FR.all[i]||{}).n,16).toLowerCase()===q);if(!H.length){FR.note=[S.pname,(FR.all[SY.uid]||{}).n].some(n=>cS(n,16).toLowerCase()===q)?FRE.self:FRE.nouser;throw 0}if(H.length>1){FR.pick=H.slice(0,4);FR.note=EN?'More players have this name. Which one?':'Tohle jméno má víc hráčů. Kterého?';throw 0}const h=H[0],x=FR.l.find(y=>y.id==h);if(x&&x.s=='f'){FR.note=FRE.already;throw 0}if(Object.keys(m.out).length>=100){FR.note=FRE.full;throw 0}m.out[h]=v;delete m.no[h];delete m.rm[h];FR.note=x&&x.s=='in'?(EN?'You are friends now.':'Teď jste přátelé.'):(EN?'Request sent.':'Žádost odeslaná.')}
-else if(op=='yes'){m.out[id]=v;delete m.no[id];delete m.rm[id]}else if(op=='no')m.no[id]=v;else if(op=='del'){delete m.out[id];delete m.inv[id];m.rm[id]=v}else if(op=='inv')m.inv[id]={c:d.c,r:d.r,t:v};await frPut();FR.all[SY.uid]=FR.my;frCalc();ok=1}
+else if(op=='yes'){m.out[id]=v;delete m.no[id];delete m.rm[id]}else if(op=='no')m.no[id]=v;else if(op=='del'){delete m.out[id];delete m.inv[id];m.rm[id]=v}else if(op=='inv')m.inv[id]={c:d.c,r:d.r,t:v};await frSav();FR.all[SY.uid]=FR.my;frCalc();ok=1}
 else{const j=await accCall('fr',Object.assign({tok:ACC.tok,op},d));if(j.err){FR.note=FRE[j.err]||(EN?'It did not work, try again.':'Nepovedlo se to, zkus to znovu.');throw 0}if(op=='add')FR.note=j.f?(EN?'You are friends now.':'Teď jste přátelé.'):(EN?'Request sent to ':'Žádost odeslaná hráči ')+cS(j.n,16);ok=1;await frLoad()}}catch(e){if(!FR.note)FR.note=EN?'It did not work, try again.':'Nepovedlo se to, zkus to znovu.'}FR.bz=0;if(!$('frd').hidden)frDraw();return ok}
 function frBdg(){let b=$('m2fr');if(!b){b=el('button');b.id='m2fr';b.onclick=frOpen;$('m2set').before(b)}b.textContent=EN?'Friends':'Přátelé';const n=FR.n+FR.inv.length;if(n){const i=el('i',String(n));b.append(i)}}
 function frOpen(){FR.note='';FR.pick=null;FR.pg={};$('frd').hidden=false;frDraw();frLoad()}
@@ -6447,7 +6448,7 @@ frRows(b,F,'f',Math.max(1,Math.floor((H-(CMOB?56:84))/rh)),x=>{const D=[];if(x.o
 addEventListener('keydown',e=>{if(!d.hidden&&e.code=='Escape'){d.hidden=true;e.stopImmediatePropagation()}},true);addEventListener('resize',()=>{if(!d.hidden&&document.activeElement!==$('fr_i'))setTimeout(frDraw,80)});
 const l=el('button',EN?'Invite friends':'Pozvat přátele');l.id='mfr';l.onclick=frOpen;$('mlv').before(l);frBdg()}
 /* na claude.ai chodí změny samy; vlastní záznam se obnovuje, jen dokud je s kým */
-let frU=null;setInterval(()=>{if(adDb()&&SY.base){if(!frU){frU=1;SY.db.doc('fr/'+SY.uid).get().then(s=>{FR.my=s.exists?JSON.parse(JSON.stringify(s.data())):null;frD();return frPut()}).then(()=>SY.db.collection('fr').onSnapshot(s=>{FR.all={};s.docs.forEach(d=>FR.all[d.id]=d.data());frCalc()},()=>{})).catch(()=>{frU=null;FR.er=(FR.er||0)+1;if(FR.er>3)frU=1})}else if(FR.ok&&!document.hidden&&Date.now()-(FR.sv||0)>(FR.l.length?6e4:6e5))frPut().catch(()=>{});if(FR.inv.length)frAsk()}
+let frU=null;setInterval(()=>{if(adDb()&&SY.base){if(!frU){frU=1;SY.db.doc('fr/'+SY.uid).get().then(s=>{FR.my=s.exists?JSON.parse(JSON.stringify(s.data())):null;frD();return frSav()}).then(()=>SY.db.collection('fr').onSnapshot(s=>{FR.all={};s.docs.forEach(d=>FR.all[d.id]=d.data());frCalc()},()=>{})).catch(()=>{frU=null;FR.er=(FR.er||0)+1;if(FR.er>3)frU=1})}else if(FR.ok&&!document.hidden&&Date.now()-(FR.sv||0)>(FR.l.length?6e4:6e5))frSav().catch(()=>{});if(FR.inv.length)frAsk()}
 else if(adSrv()){if(!$('frd').hidden&&Date.now()-FR.t>5e3){FR.t=Date.now();if(document.activeElement!==$('fr_i')||!$('fr_i').value)frLoad()}if(FR.inv.length)frAsk()}else if(FR.ok){FR.ok=0;FR.l=[];FR.inv=[];FR.n=0;frBdg()}},1e3);
 /* ---- nápis Správce u jména: na serveru ho přidává jen server, na claude.ai platí zápis, který smí udělat jen vlastník hry ---- */
 const ABG={u:'',p:'',s:'',o:0};
