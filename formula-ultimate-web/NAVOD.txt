@@ -40,10 +40,9 @@ Vše je zdarma. Potřebuješ jen e-mail. Jde to udělat i z mobilu, z počítač
    Hotovo. V logu Renderu pak uvidíš "Účty hráčů: databáze Upstash Redis".
    (Když Blueprint při vytváření rovnou chce tyhle dvě hodnoty, vlož je tam.)
 
-2c) NAHLÁŠENÍ BUGŮ NA TVŮJ E-MAIL
-   Na Renderu ve službě → "Environment" přidej proměnnou BUG_MAIL a jako
-   hodnotu svůj e-mail → "Save changes". Tlačítko "Nahlásit bug" (Nastavení
-   a pauza) pak hráčům otevře předvyplněný e-mail na tuhle adresu.
+2c) NAHLÁŠENÉ CHYBY
+   Tlačítko "Nahlásit bug" posílá hlášení rovnou správci hry: menu →
+   "Správce hry" → "Chyby". E-mail se už nenastavuje.
 
 2e) SPRÁVCE HRY – statistiky hráčů, zprávy a odměny (vidíš je jen ty)
    a) Nejdřív si ve hře na svém serveru založ účet (jméno a dlouhé heslo).
