@@ -251,7 +251,7 @@ module.exports = function (ctx) {
     const m = mOf(name), p = m && m.pl.get(id), o = {}; if (!p) return o;
     if (b.me && typeof b.me == 'object') { // livery a polep z ranked smí mít jen ten, kdo je získal
       const me = Object.assign({}, b.me), l = me.liv, own = p.liv || [];
-      if (l && typeof l == 'object') { const q = Object.assign({}, l); if (+q.pat >= 20 && +q.pat < 40 && !own.includes('liv' + (q.pat - 20))) q.pat = 5; if (q.dec && !own.includes('em' + Math.floor(+q.dec))) delete q.dec; me.liv = q; }
+      if (l && typeof l == 'object') { const q = Object.assign({}, l); if (+q.pat >= 20 && +q.pat < 40 && !own.includes('liv' + (q.pat - 20)) && !(ctx.gifted && ctx.gifted(p.u, q.pat - 20))) q.pat = 5; if (q.dec && !own.includes('em' + Math.floor(+q.dec))) delete q.dec; me.liv = q; }
       o.me = me;
     }
     if (b.car && typeof b.car == 'object') {

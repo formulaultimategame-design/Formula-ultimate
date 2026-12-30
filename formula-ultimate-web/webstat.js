@@ -1,7 +1,7 @@
 'use strict';
 // Statistiky webu hry: anonymní počty podle dne. Neukládá se IP adresa, jméno, cookie ani nic jiného o návštěvníkovi.
 // Jeden hash fu:web, pole:  2026-12-29|v = počet za den,  m|v|t = od začátku podle zařízení,  s|v|yt = od začátku podle zdroje
-const EV = ['v', 'b', 'd'];                                      // v návštěva webu, b spuštění hry v prohlížeči, d kliknutí na stažení hry
+const EV = ['v', 'p', 'b', 'y', 'g', 'f', 'd'];                  // v návštěva webu, p kliknutí na Hrát, b spuštění hry, y YouTube, g galerie, f odeslaná zpráva, d dřívější stažení hry
 const DEV = ['p', 't'];                                          // počítač, telefon nebo tablet
 const SRC = ['x', 'yt', 'tt', 'ig', 'dc', 'g', 'o'];             // přímo, YouTube, TikTok, Instagram, Discord, vyhledávač, jiný web
 const KEY = 'fu:web', LUA = "for i=1,#ARGV,2 do redis.call('HINCRBY',KEYS[1],ARGV[i],ARGV[i+1]) end return 1";

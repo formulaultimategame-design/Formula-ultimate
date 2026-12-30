@@ -49,9 +49,10 @@ form{max-width:400px;display:grid;gap:14px;margin:4vh auto}form input{width:100%
   <div id="out" hidden>
     <div class="g" id="cards"></div>
     <div class="g"><section class="c"><h2>Odkud návštěvníci přišli</h2><p class="sub">Od začátku počítání</p><div id="src"></div></section>
+    <section class="c"><h2>Odkud přišli ti, kdo klikli na Hrát</h2><p class="sub">Od začátku počítání</p><div id="srp"></div></section>
     <section class="c"><h2>Na čem web otevřeli</h2><p class="sub">Od začátku počítání</p><div id="dev"></div></section></div>
-    <details class="c"><summary>Čísla po dnech</summary><table><thead><tr><th>Den</th><th>Návštěvy</th><th>Hra</th><th>Stažení</th></tr></thead><tbody id="tb"></tbody></table></details>
-    <p class="note">Návštěva je otevření stránky zvenku, obnovení stránky ani návrat ze hry se nepočítají. Stejný člověk, který přijde dvakrát, se počítá dvakrát. Spuštění hry je otevření hry v prohlížeči. Stažení je kliknutí na tlačítko, takže nepozná, jestli se soubor stáhl celý. Nic osobního se neukládá.</p>
+    <details class="c"><summary>Čísla po dnech</summary><div style="overflow-x:auto"><table><thead><tr><th>Den</th><th>Návštěvy</th><th>Hrát</th><th>Hra</th><th>YouTube</th><th>Galerie</th><th>Zprávy</th></tr></thead><tbody id="tb"></tbody></table></div></details>
+    <p class="note">Návštěva je otevření stránky zvenku, obnovení stránky ani návrat ze hry se nepočítají. Stejný člověk, který přijde dvakrát, se počítá dvakrát. Spuštění hry je otevření hry v prohlížeči. Kliknutí na Hrát je klik na kterékoliv tlačítko, které vede do hry. Galerie se počítá nejvýš jednou za návštěvu. Nic osobního se neukládá.</p>
     <button class="txt" id="off" hidden>Odhlásit</button>
   </div>
 </main>
@@ -59,7 +60,7 @@ form{max-width:400px;display:grid;gap:14px;margin:4vh auto}form input{width:100%
 'use strict';
 const $=i=>document.getElementById(i),el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
 const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||'';v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){return''}};
-const K=[['v','Návštěvy webu'],['b','Spuštění hry'],['d','Stažení pro Windows']];
+const K=[['v','Návštěvy webu'],['p','Kliknutí na Hrát'],['b','Spuštění hry'],['y','Kliknutí na YouTube'],['g','Prohlížení galerie'],['f','Odeslané zprávy']];
 const SRC={x:'Přímo nebo neznámo',yt:'YouTube',tt:'TikTok',ig:'Instagram',dc:'Discord',g:'Vyhledávač',o:'Jiný web'},DEV={p:'Počítač',t:'Telefon, tablet'};
 const nf=n=>n.toLocaleString('cs-CZ'),dd=s=>{const[,m,d]=s.split('-');return+d+'. '+ +m+'.'};
 let D=null,N=30;
@@ -92,7 +93,7 @@ function draw(){
   const ds=days(N),sum=(k,l)=>l.reduce((a,d)=>a+((D.d[d]||{})[k]||0),0);
   $('cards').replaceChildren(...K.map(([k,n])=>el('section',{className:'c'},el('h2',{textContent:n}),el('div',{className:'big',textContent:nf(sum(k,ds))}),
     el('p',{className:'sub',textContent:'Dnes '+nf(sum(k,[D.today]))+', celkem '+nf(sum(k,Object.keys(D.d)))}),...chart(k,ds))));
-  bars($('src'),D.s.v||{},SRC);bars($('dev'),D.m.v||{},DEV);
+  bars($('src'),D.s.v||{},SRC);bars($('srp'),D.s.p||{},SRC);bars($('dev'),D.m.v||{},DEV);
   $('tb').replaceChildren(...[...ds].reverse().map(d=>el('tr',{},el('td',{textContent:dd(d)}),...K.map(([k])=>el('td',{textContent:nf((D.d[d]||{})[k]||0)})))))}
 $('seg').onclick=e=>{const n=+e.target.dataset.n;if(n){N=n;draw()}};
 $('log').onsubmit=async e=>{e.preventDefault();say('Přihlašuji…');try{const r=await post('login',{u:$('u').value,p:$('p').value});if(!r.tok)return say(r.err||'Přihlášení se nepovedlo.');$('p').value='';LS('fu_stok',r.tok);await load()}catch(x){say('Server neodpovídá, zkus to za chvíli.')}};

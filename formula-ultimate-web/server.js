@@ -135,6 +135,10 @@ let msgC = null, msgT = 0; const msgNew = () => { msgC = null; };
 const msgs = async () => { if (msgC && Date.now() - msgT < 6e4) return msgC.slice(); const a = await KV.hgetall('fu:adm:msg'); msgT = Date.now(); return msgC = Object.keys(a).map(id => Object.assign(parse(a[id]), { id })).filter(m => m.t).sort((x, y) => y.ts - x.ts); };
 // hry s otevřeným spojením se na novou zprávu zeptají hned, nečekají na další kolo
 const nudge = () => { const t = 'data: {"nb":1}\n\n'; for (const r of rooms.values()) for (const res of r.clients.values()) { try { if (res.writableLength < 48e3) res.write(t); } catch (e) {} } };
+// Ligové livery darované správcem: v ranked je pak soupeři uvidí, i když ligu hráč nevyhrál.
+let glC = null; const glLoad = async () => { if (!glC) { const a = await KV.hgetall('fu:adm:liv'); if (!glC) glC = new Map(Object.entries(a)); } return glC; };
+const glAdd = async (to, l) => { await glLoad(); for (const x of to === 'all' ? ['*'] : to) { const v = glC.get(x) || ''; if (!v.includes(l[1])) { glC.set(x, v + l[1]); await KV.hset('fu:adm:liv', x, v + l[1]); } } };
+const gifted = (u, i) => !!glC && ((glC.get(u) || '') + (glC.get('*') || '')).includes(String(i));
 async function admin(u, d) {
   if (!ADMIN || u !== ADMIN) return { err: 'forbidden' };
   if (d.op === 'get') { admW = Date.now(); const a = await KV.hgetall('fu:adm:st'); await tagLoad(); const b = await KV.hgetall('fu:adm:bug'); return { b: Object.keys(b).map(id => Object.assign(parse(b[id]), { id })).sort((x, y) => y.ts - x.ts), p: Object.keys(a).map(id => Object.assign(parse(a[id]), { id, tag: tagC.get(id) || '' })), m: (await msgs()).slice(0, 100) }; }
@@ -143,7 +147,7 @@ async function admin(u, d) {
     let to = 'all'; if (d.to !== null && d.to !== undefined) { if (!Array.isArray(d.to)) return { err: 'bad' }; const a = await KV.hgetall('fu:adm:st'); to = [...new Set(d.to)].filter(x => typeof x === 'string' && Object.prototype.hasOwnProperty.call(a, x)).slice(0, 500); if (!to.length) return { err: 'bad' }; }
     const old = await msgs(); for (const m of old.slice(199)) await KV.hdel('fu:adm:msg', m.id);
     const id = 'm' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'), f = String(parse(await KV.get('fu:u:' + u)).n || u).slice(0, 16);
-    await KV.hset('fu:adm:msg', id, JSON.stringify({ t, to, from: u, f, g: { m: Math.floor(num(g.m, 100000)), c: [0, 1, 2, 3].includes(g.c) ? g.c : null, l: g.l === 'og' ? 'og' : null }, ts: Date.now() })); msgNew(); nudge(); return { ok: 1, id };
+    await KV.hset('fu:adm:msg', id, JSON.stringify({ t, to, from: u, f, g: { m: Math.floor(num(g.m, 100000)), c: [0, 1, 2, 3].includes(g.c) ? g.c : null, l: typeof g.l === 'string' && /^(og|xm|r[0-5]|c([0-7]|1[0-8])_[0-4])$/.test(g.l) ? g.l : null, p: Array.isArray(g.p) && [[0, 8], [0, 4], [1, 20]].every(([a, b], i) => Number.isInteger(g.p[i]) && g.p[i] >= a && g.p[i] <= b) ? g.p.slice(0, 3) : null }, ts: Date.now() })); if (typeof g.l === 'string' && /^r[0-5]$/.test(g.l)) await glAdd(to, g.l); msgNew(); nudge(); return { ok: 1, id };
   }
   if (d.op === 'gift') { giftOn = { og: d.og ? 1 : 0, code: d.code ? 1 : 0 }; giftT = Date.now(); await KV.hset('fu:adm:gift', 'on', JSON.stringify(giftOn)); return { ok: 1, on: giftOn }; }
   if (d.op === 'badge') return ident(u, d) ? { ok: 1 } : { err: 'bad' };
@@ -333,7 +337,8 @@ async function api(name, d, ip) {
 
 // ---------------- ranked (hledání soupeřů, rating, sezóny) ----------------
 let RK = null;
-try { RK = require('./ranked.js')({ KV, who, rooms, room, broadcast, drop, keyOf, rate, persist: !!UP_URL || !process.env.RENDER }); } catch (e) { console.error('ranked se nespustil:', e.message); }
+try { RK = require('./ranked.js')({ KV, who, rooms, room, broadcast, drop, keyOf, rate, gifted, persist: !!UP_URL || !process.env.RENDER }); } catch (e) { console.error('ranked se nespustil:', e.message); }
+glLoad().catch(() => {});
 
 // ---------------- statistiky webu (počty návštěv, spuštění bety a stažení) ----------------
 let WS = null;
