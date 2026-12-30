@@ -191,6 +191,35 @@ const ident = (u, d) => { const id = clean(d.id), k = keyOf(d.k); if (!id || !k)
 // ---------------- štítky hráčů (třeba „Aura“): přiděluje je jen správce ----------------
 const tagC = new Map(); let tagOk = null;
 const tagLoad = () => tagOk = tagOk || KV.hgetall('fu:adm:tag').then(a => { for (const u in a) if (a[u]) tagC.set(u, String(a[u]).slice(0, 12)); }).catch(() => { tagOk = null; });
+// ---------------- filtr urážlivých jmen (stejný kód je ve hře i na serveru) ----------------
+const NMF = (() => {
+  const raw = 'bmlnZ2VyLG5pZ2dhLG5pZ2VyLG5pZ2d1aCxuaWdncixmdWNrZXIsZnVja2luZyxmdWNreW91LGZ1Y2tvZixtb3RoZXJmdWNrLGt1cnZhLGt1cnZ5LGt1cnZvLGt1cnZpLGt1cndhLGt1cnZpYyxrb2tvdCxrb2t1dCxwaWNvdmluLHBpY3VzLHZ5cGljLHphcGljLHptcmQsbXJkayxtcmRhdCxtcmRhYyxtcmRlaixwb21yZCx2eW1yZCxqZWJhdCxqZWJhYyxqZWJudXQsamViYWwsdnlqZWIsemFqZWIscG9qZWIsb2plYixyb3pqZWIsamViZW0samViZXMsa3VuZGEsa3VuZG8sa3VuZGlja2EsY3VyYWssY3VyYWwsY3VyYWMsYnV6bmEsYnV6bm8sYnV6ZXJhbnQsYnV6aWssdGVwbG91cyxjaWdvcyxjaWdhbixjaWdvc2ksc21yYWRsYXZ5Y2lrYW4saG92bm8sc3JhY2thLHBvc3JhbixuYXNyYXQsdnlzcmF0LHByZGVsLGhvbmltYnJrbyxob25pY3ZvayxzdWthY2VrLHN1bGlueSxwaW5kb3VyLGtvemlja3ksZmFnZ290LGZhZ2dldCxmYWdpdCxuaWdlcnMscmV0YXJkLHdob3JlLHNsdXR0eSxiaXRjaCxwdXNzeSxkaWNraGVhZCxiaWdkaWNrLHN1Y2tteSxjb2Nrc3VjayxzdWNrZGljayxzdWNrY29jayxwZW5pcyx2YWdpbmEscG9ybmh1Yixwb3Juc3RhcixyYXBpc3QscmFwaW5nLHBlZG9maWwscGVkb3BoaWwscGFlZG9waGlsLHBhZWRvLGNoaWxkcG9ybixoaXRsZXIsaGl0bHIsaGVpbGhpdCxzaWVnaGVpbCxzaWVnaGFpbCxoaW1tbGVyLGdvZWJiZWxzLGdvYmVscyxuYWNpc3RhLG5hY2lzdGksbmF6aXN0LG5lb25hemksaG9sb2NhdXN0LGhvbG9rYXVzdCxhdXNjaHdpdHosb3N2ZXRpbSxnYXNjaGFtYmVyLHBseW5vdmFrb21vcmEsd2hpdGVwb3dlcixiaWxhc2lsYSxraWxseW91cnNlbGYsa2lsbHVyc2VsZix6YWJpanNlLHphYnNlYmUsd2V0YmFjayxzaGVtYWxlLGN1bXNob3QsZGlsZG8sYmxvd2pvYixoYW5kam9iLG1hc3R1cmIsb3JnYXNtLGVqYWN1bCxqYWNrb2ZmLGplcmtvZmYsYXNzaG9sZSxhcnNlaG9sZSxzaGl0aGVhZCxidWxsc2hpdCxjdW50LGFyc2NobG9jaCxodXJlbnNvaG4sZm90emUsd2ljaHNlcixzY2h3dWNodGVsLG1pc3NnZWJ1cnQsY2h1aixwaWVyZG9sLHBpemRhLHBpemRlYyxzcGllcmRhbCxza3Vyd3lzeW4sY3dlbCxibHlhZCxwaWRvcixwaWRhcixwdXRhaW4sZW5jdWzDqSxlbmN1bGUsbmlxdWV0YW1lcmUsZmlsc2RlcHV0ZSxoaWpvZGVwdXRhLGhpam9kZXAsbWllcmRhLHBlbmRlam8sbWFyaWNvbixrYWZmaXIsc2FuZG5pZ2csdG93ZWxoZWFkLHJhZ2hlYWRzLGtpbGxqZXdzLGtpbGxhbGxqLGdhc3RoZWpld3MsZGVhdGh0byxzbXJ0emlkLHppZGlkb3BseW51LHppZGl2ZW4sY2VybmFodWJhLG9ubHlmYW5zLHRlcm9yaXN0LGFsa2FpZGEsaXNsYW1pY3N0YXRlLGhlaWxwdXRpbizRhdGD0Lgs0YXRg9C1LGZ1a2luZyxmdWtlcizQv9C40LfQtCzQtdCx0LDRgizQtdCx0LDQvSzQsdC70Y/QtCzQv9C40LTQvtGALNC/0LjQtNCw0YB8bmlnZyxuZWdyLGZ1Y2ssZmNrLGN1bnQsc2hpdCxzbHV0LHBvcm4sbmVncm9zLGtva3R8bmlnLG5pZ3MsbmlnYSxuaWdyLG5lZ3IsbmVncmksbmVncmlrLG5lZ2VyLGtrayxmYWcsZmFncyxmdWssZnVjLGZ1cSxmYWsscGljYSxwaWNpLHBpY3UscGlja2EscGljZSxqZWIsamViZSxtcmQsbXJkeSxjdW0sY3VtcyxhbmFsLGFudXMsdGl0cyxib29icyx3YW5rLHdhbmtlcix0d2F0LHJhcGUscmFwZWQscmFwZXMsY29vbixzcGljLGNoaW5rLGdvb2sscGFraSxuYXppLG5hemlzLGt5cyxqaXp6LGNvY2ssY29ja3MscGVkbyxwdXRhLHB1dG8sc3VrYSxzdWtpbixrdXJ2LHNyYWMsc3JhY2ksaG9tbyxob21vcyx0ZXBsb3VzLHppZGFrLHppZGFjaSx6aWQsemlkaSxuZWdlcmVrLGtrdCxjbnQsbmdyLG5nZ2EsZmd0LGlzaXMsY2lnYW4sY2lnb3MsY2lrYW5pLHRyYW5ueSx3aG9yLGhvZSxwdXNzeSxidXppayxidXpvLGJ1em5hLHBvcm4sc2llZyxyZWljaCxnZXN0YXBvLGFkb2xmaCxhc3NlcywxNDg4LDg4aGgsaGg4OHx0aGVyYXBpc3QsdGVyYXBpc3QsbmlnZXJpYSxtb250ZW5lZ3IsbmVncmVhbnUsbmVncm9uaSxuZWdyZXRlLG5lZ3JpdCxuZWdyb24sc2N1bnRob3JwZSxzZWt1bmQsa2lub3NoaXRhLHlhbWFzaGl0YSxtb3Jpc2hpdGEsbWF0c3VzaGl0YSx0YWtlc2hpdGEsaXNoaXRhLHBlbmlzdG9uZSxwZW5pc3VsYSxuYXppbSxuYXppcixuYXppZixjb2NrcGl0LHNoaXRha2Usc2hpaXRha2UsZnVrdXNoaW1hLGZ1a3VkYSxmdWt1aSxmdWt1LHJldGFyZGFudCxrdXJ2YXR1cg==', dec = typeof Buffer !== 'undefined' ? Buffer.from(raw, 'base64').toString('utf8') : new TextDecoder().decode(Uint8Array.from(atob(raw), c => c.charCodeAt(0)));
+  const [J, T, W, O] = dec.split('|').map(x => x.split(','));
+  const CYR = { а: 'a', в: 'b', е: 'e', ё: 'e', к: 'k', м: 'm', н: 'h', о: 'o', р: 'p', с: 'c', т: 't', у: 'y', х: 'x', і: 'i', ї: 'i', ѕ: 's', ј: 'j', ԁ: 'd', ɡ: 'g', α: 'a', β: 'b', ε: 'e', ι: 'i', κ: 'k', ν: 'v', ο: 'o', ρ: 'p', τ: 't', υ: 'u', ı: 'i' };
+  const LEET = { 0: 'o', 1: 'i', 2: 'z', 3: 'e', 4: 'a', 5: 's', 6: 'g', 7: 't', 8: 'b', 9: 'g', '@': 'a', $: 's', '€': 'e', '!': 'i', '|': 'i', '+': 't' };
+  const base = s => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f\u200b-\u200f\u2060\ufeff]/g, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/ł/g, 'l').replace(/đ/g, 'd').replace(/ø/g, 'o').replace(/ß/g, 'ss');
+  // zdvojená písmena: „niiigger“ i „kokkot“ se srovnají, „gg“ zůstane odlišené od „g“
+  const src = w => [...w.matchAll(/(.)\1*/gu)].map(m => m[1].replace(/[^\p{L}\p{N}]/u, '\\$&') + (m[0].length > 1 ? '{' + m[0].length + ',}' : '+')).join('');
+  const one = (L, a, b) => new RegExp(a + '(?:' + L.map(src).join('|') + ')' + b, 'u'), jR = one(J, '', ''), t1 = one(T, '^', ''), t2 = one(T, '', '$'), wR = one(W, '^', '$'), tR = { test: x => t1.test(x) || t2.test(x) }, oR = new RegExp(O.join('|'), 'gu');
+  const C = new Map();
+  const test = s => {
+    const b = base(s), V = new Set([b, b.replace(/[аbвеёкмнорстухіїѕјԁɡαβεικνορτυı]/gu, c => CYR[c] || c)]);
+    for (const v of [...V]) { const l = v.replace(/[0-9@$€!|+]/g, c => LEET[c] || c); V.add(l); V.add(l.replace(/vv/g, 'w').replace(/ph/g, 'f')); V.add(v.replace(/1/g, 'l').replace(/[0-9@$€!|+]/g, c => LEET[c] || c)); V.add(v.replace(/\d+$|^\d+/g, '')); }
+    for (const v0 of V) {
+      const v = v0.replace(oR, ' '), tk = v.split(/[^\p{L}\p{N}]+/u).filter(Boolean), all = tk.join('');
+      if (jR.test(all)) return true;
+      if (tk.some(t => tR.test(t) || wR.test(t)) || wR.test(all) || (tk.length > 2 && tk.every(t => t.length < 3) && tR.test(all))) return true;
+    }
+    return false;
+  };
+  return s => { const k = String(s == null ? '' : s).slice(0, 80); if (k.length < 3) return false; let r = C.get(k); if (r == null) { if (C.size > 4000) C.clear(); C.set(k, r = test(k)); } return r; };
+})();
+const nmOk_ = (s, d) => NMF(s) ? d : s; // nevhodné jméno se nahradí
+// ---------------- konec filtru jmen ----------------
+// Jména v odpovědích a v místnostech: špatné jméno (i starší, uložené dřív) ostatní neuvidí.
+const nmHide = x => { if (Array.isArray(x)) x.forEach(nmHide); else if (x && typeof x === 'object') for (const k in x) { const v = x[k]; if (typeof v === 'string') { if ((k === 'n' || k === 'fn' || k === 'hn' || k === 'mn' || k === 'nm') && NMF(v)) x[k] = k === 'n' && v.length < 4 ? 'JEZ' : k === 'fn' ? '' : 'Jezdec'; else if (k === 'c' && v.length === 3 && NMF(v)) x[k] = 'JEZ'; } else nmHide(v); } return x; };
+const nmMe = m => { m = Object.assign({}, m); if (NMF(m.n)) m.n = 'JEZ'; if (NMF(m.fn)) m.fn = ''; if (NMF(m.t)) m.t = ''; return m; };
+const RUDE = 'Tohle jméno není vhodné, vyber si jiné.';
 // ---------------- jedinečná jména ----------------
 // Stejné jméno se pozná bez ohledu na velikost písmen, diakritiku, mezery a znaménka. Mapa: zjednodušené jméno -> účet, kterému patří.
 const nk = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/ł/g, 'l').replace(/đ/g, 'd').replace(/ø/g, 'o').replace(/ß/g, 'ss').replace(/[^\p{L}\p{N}]/gu, '');
@@ -208,8 +237,8 @@ const nmOwner = async k => { await nmLoad(); if (nmM.has(k)) return nmM.get(k); 
 const nmSug = async (n, u) => { const b = String(n).trim().slice(0, 9), o = []; for (let i = 0; i < 12 && o.length < 3; i++) { const x = b + (i < 2 ? i + 2 : 10 + Math.floor(Math.random() * 990)), w = await nmOwner(nk(x)); if (!w || w === u) o.push(x); } return o; };
 async function nameOp(d, ip) { // hráč se ptá, jestli smí jméno používat; přihlášenému se zapíše
   if (rate('nm|' + ip, 60, 60e3)) return { err: 'rate' }; const u = d.tok ? await who(d.tok) : ''; if (d.tok && !u) return { err: 'auth' };
-  const n = (typeof d.n === 'string' ? d.n : '').replace(/[<>"&]/g, '').trim().slice(0, 12), k = nk(n); if (!k) return { err: 'bad' };
-  if (NODEF.has(k)) return u ? { ok: 1, def: 1, sug: [String(parse(await KV.get('fu:u:' + u)).n || u).slice(0, 12)] } : { ok: 1, def: 1 };
+  const n = (typeof d.n === 'string' ? d.n : '').replace(/[<>"&]/g, '').trim().slice(0, 12), k = nk(n); if (!k) return { err: 'bad' }; if (NMF(n)) return { err: 'rude' };
+  if (NODEF.has(k)) { const a = u ? String(parse(await KV.get('fu:u:' + u)).n || u).slice(0, 12) : ''; return a && !NMF(a) ? { ok: 1, def: 1, sug: [a] } : { ok: 1, def: 1 }; }
   let o = await nmOwner(k); if (o && o !== u) return { err: 'taken', sug: await nmSug(n, u) }; if (!u) return { ok: 1 };
   o = nmM.get(k); if (!o) { await nmSetK(k, u); } const lk = nk(u); for (const x of nmMine(u)) if (x !== k && x !== lk) { nmM.delete(x); await KV.hdel('fu:names', x); } return { ok: 1 };
 }
@@ -236,7 +265,7 @@ const spyRoom = name => { for (const u of [...spies.keys()]) if ('r-' + spyOf(u)
 const frC = new Map(), frP = new Map(), frI = new Map(); // seznamy v paměti, kdo je online, pozvánky
 const frGet = async u => { let o = frC.get(u); if (o) return o; const a = await KV.hgetall('fu:fr:' + u); o = frC.get(u); if (o) return o; o = new Map(); for (const k in a) { const v = parse(a[k]); if (v.s) o.set(k, v); } if (frC.size > 3000) frC.clear(); frC.set(u, o); return o; };
 const frSet = async (u, x, s, n) => { const o = await frGet(u); if (!s) { if (o.delete(x)) await KV.hdel('fu:fr:' + u, x); return; } const v = { s, t: Date.now(), n }; o.set(x, v); await KV.hset('fu:fr:' + u, x, JSON.stringify(v)); };
-const frN = async u => String(parse(await KV.get('fu:u:' + u)).n || u);
+const frN = async u => { const n = String(parse(await KV.get('fu:u:' + u)).n || u); return NMF(n) ? 'Jezdec' : n; };
 const frInv = u => (frI.get(u) || []).filter(i => Date.now() - i.t < 5 * 60e3);
 const frCnt = async u => { let n = 0; for (const v of (await frGet(u)).values()) if (v.s === 'in') n++; return n; };
 async function friends(u, d) {
@@ -265,7 +294,8 @@ async function friends(u, d) {
 }
 const lbRate = new Map();
 function lbRows(all, m) { const min = MINT[m] || 15, r = []; for (const id in all) { try { const o = JSON.parse(all[id]); if (o && o.t > min) r.push({ id, n: o.n, c: o.c, nat: o.nat, t: o.t }); } catch (e) {} } return r.sort((a, b) => a.t - b.t); }
-async function api(name, d, ip) {
+async function api(name, d, ip) { const o = await api_(name, d, ip); return name === 'adm' || name === 'load' || name === 'webstat' ? o : nmHide(o); }
+async function api_(name, d, ip) {
   if (name === 'rkq' ? rate('rkq|' + ip, 600, 60e3) : rate('api|' + ip, 240, 60e3)) return { err: 'Příliš mnoho požadavků, zkus to za chvíli.' };
   if (name === 'web') return WS ? WS.count(d, ip) : { err: 'unknown' }; // anonymní počítadlo webu
   if (/^rk[a-z]+$/.test(name)) return RK ? RK.api(name, d, ip) : { err: 'norank' };
@@ -284,6 +314,7 @@ async function api(name, d, ip) {
     const key = 'fu:u:' + u.toLowerCase();
     const uk = '@' + u.toLowerCase(); if (name === 'login' && limited(uk)) return { err: 'Příliš mnoho pokusů, zkus to za pár minut.' };
     if (name === 'register') {
+      if (NMF(u)) return { err: RUDE, rude: 1 };
       if (ADMIN && u.toLowerCase() === ADMIN) return { err: 'Tohle jméno je vyhrazené pro správce hry.' };
       if (rate('reg|' + ip, 6, 3600e3)) return { err: 'Z tohoto připojení vzniklo moc účtů, zkus to za hodinu.' };
       { const o = await nmOwner(nk(u)); if (o && o !== u.toLowerCase()) return { err: 'Tohle jméno už někdo má.' }; }
@@ -307,6 +338,7 @@ async function api(name, d, ip) {
       const lr = lbRate.get(ip) || 0; if (Date.now() - lr < 800) return { err: 'rate' }; lbRate.set(ip, Date.now());
       const acc = await who(d.tok); if (!acc) return { err: 'auth' }; const id = 'u:' + acc;
       let n = String(d.n || 'Jezdec').replace(/[<>"&]/g, '').trim().slice(0, 12) || 'Jezdec', c = String(d.c || '').replace(/[^A-Za-zÁ-ž0-9]/g, '').slice(0, 3).toUpperCase(), nat = /^[a-z]{2}$/.test(d.nat) ? d.nat : '';
+      if (NMF(n)) n = (await frN(acc)).slice(0, 12); if (NMF(c)) c = nk(n).slice(0, 3).toUpperCase();
       { const o = await nmOwner(nk(n)); if (o && o !== acc) n = (await frN(acc)).slice(0, 12); }
       const all = await KV.hgetall(key); let old = null; try { old = all[id] && JSON.parse(all[id]); } catch (e) {}
       if (!old || t < old.t || old.n !== n || old.c !== c || old.nat !== nat) await KV.hset(key, id, JSON.stringify({ n, c, nat, t: old && old.t < t ? old.t : +t.toFixed(3), ts: Date.now() }));
@@ -337,7 +369,7 @@ async function api(name, d, ip) {
 
 // ---------------- ranked (hledání soupeřů, rating, sezóny) ----------------
 let RK = null;
-try { RK = require('./ranked.js')({ KV, who, rooms, room, broadcast, drop, keyOf, rate, gifted, persist: !!UP_URL || !process.env.RENDER }); } catch (e) { console.error('ranked se nespustil:', e.message); }
+try { RK = require('./ranked.js')({ KV, who, rooms, room, broadcast, drop, keyOf, rate, gifted, hide: n => (NMF(n) ? 'Jezdec' : n), persist: !!UP_URL || !process.env.RENDER }); } catch (e) { console.error('ranked se nespustil:', e.message); }
 glLoad().catch(() => {});
 
 // ---------------- statistiky webu (počty návštěv, spuštění bety a stažení) ----------------
@@ -388,6 +420,7 @@ function put(name, id, key, d) {
   if (rate('p|' + name + '|' + id, 400, 5e3)) return 429;
   const raw = d.patch && typeof d.patch === 'object' && !Array.isArray(d.patch) ? d.patch : {}, patch = r.rk && RK ? RK.patch(name, id, raw) : raw, next = Object.assign({}, p.presence);
   if (patch.me && typeof patch.me === 'object' && patch.me.fn) { const o = nmM.get(nk(patch.me.fn)); if (typeof patch.me.fn !== 'string' || o && o !== accP(id, key)) patch.me = Object.assign({}, patch.me, { fn: '' }); }
+  if (patch.me && typeof patch.me === 'object') patch.me = nmMe(patch.me); for (const k of ['hub', 'ev', 'rv']) if (patch[k] && typeof patch[k] === 'object') nmHide(patch[k]);
   if (r.rk && raw.car === null) delete next.car;
   let big = 0; for (const k of Object.keys(patch)) { if (!PRK.has(k)) continue; if (k !== 'car' && k !== 'hit' && k !== 'ai' && k !== 'sc') big = 1; if (p.chg) p.chg.add(k); if (patch[k] === null) delete next[k]; else next[k] = patch[k]; }
   // velikost celku se počítá, jen když se mění velké údaje, poloha vozu se hlídá zvlášť

@@ -301,7 +301,7 @@ module.exports = function (ctx) {
       let q = Q.get(u);
       if (op === 'join' || !q) {
         if (op !== 'join') return Object.assign(h, { st: 'off' });
-        const p = await lock(() => getP(u, 1)); q = { u, id, k, ip, n: p.n, r: p.r, nat: /^[a-z]{2}$/.test(d.nat) ? d.nat : p.nat, ga: p.gn ? p.gs / p.gn : 0, liv: Object.keys(p.rw), t0: t, near: 1 }; Q.set(u, q);
+        const p = await lock(() => getP(u, 1)); q = { u, id, k, ip, n: ctx.hide ? ctx.hide(p.n) : p.n, r: p.r, nat: /^[a-z]{2}$/.test(d.nat) ? d.nat : p.nat, ga: p.gn ? p.gs / p.gn : 0, liv: Object.keys(p.rw), t0: t, near: 1 }; Q.set(u, q);
       }
       q.id = id; q.k = k; q.seen = t; const w = t - q.t0, rg = range(w); return Object.assign(head(), { st: 'q', w, r: q.r, rg: rg > 1e6 ? 0 : Math.round(rg), near: q.near || 1 });
     }
