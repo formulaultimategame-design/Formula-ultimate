@@ -251,7 +251,7 @@ module.exports = function (ctx) {
     const m = mOf(name), p = m && m.pl.get(id), o = {}; if (!p) return o;
     if (b.me && typeof b.me == 'object') { // livery a polep z ranked smí mít jen ten, kdo je získal
       const me = Object.assign({}, b.me), l = me.liv, own = p.liv || [];
-      if (l && typeof l == 'object') { const q = Object.assign({}, l); if (+q.pat >= 20 && +q.pat < 40 && !own.includes('liv' + (q.pat - 20)) && !(ctx.gifted && ctx.gifted(p.u, q.pat - 20))) q.pat = 5; if (q.dec && !own.includes('em' + Math.floor(+q.dec))) delete q.dec; me.liv = q; }
+      if (l && typeof l == 'object') { const q = Object.assign({}, l); if (+q.pat >= 20 && +q.pat < 40 && !own.includes('liv' + (q.pat - 20)) && !(ctx.gifted && ctx.gifted(p.u, q.pat - 20))) q.pat = 5; if (+q.pat === 49 && !(ctx.adm && ctx.adm(p.u))) q.pat = 5; if (q.dec && !own.includes('em' + Math.floor(+q.dec))) delete q.dec; me.liv = q; }
       o.me = me;
     }
     if (b.car && typeof b.car == 'object') {
@@ -275,7 +275,7 @@ module.exports = function (ctx) {
     if (name === 'rklb') {
       const n = Math.floor(+d.s) || s; if (n < 1 || n > s) return { err: 'bad' };
       let a; if (n === s) a = await curBoard(s); else { const f = await lock(() => finalOf(n)); a = (f ? f.rows : []).map(x => ({ u: x[0], n: x[1], nat: x[2], r: x[3], w: x[4], g: x[5], p: x[6] })); }
-      const i = u ? a.findIndex(x => x.u === u) : -1, row = (x, k) => ({ k: k + 1, n: x.n, nat: x.nat || '', r: x.r, w: x.w, g: x.g, p: x.p, ti: x.ti || '', me: u && x.u === u ? 1 : 0 });
+      const i = u ? a.findIndex(x => x.u === u) : -1, row = (x, k) => ({ k: k + 1, n: x.n, nat: x.nat || '', r: x.r, w: x.w, g: x.g, p: x.p, ti: x.ti || '', me: u && x.u === u ? 1 : 0, pi: ctx.pi ? ctx.pi(x.u) : '' });
       return Object.assign(head(), { view: sInfo(n), fin: n < s ? 1 : 0, tot: a.length, rows: a.slice(0, 100).map(row), mine: i >= 100 ? row(a[i], i) : null, rank: i + 1 });
     }
     if (name === 'rkme' && d.n) { // veřejný profil jiného hráče

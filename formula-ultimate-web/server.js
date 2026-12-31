@@ -141,7 +141,7 @@ const glAdd = async (to, l) => { await glLoad(); for (const x of to === 'all' ? 
 const gifted = (u, i) => !!glC && ((glC.get(u) || '') + (glC.get('*') || '')).includes(String(i));
 async function admin(u, d) {
   if (!ADMIN || u !== ADMIN) return { err: 'forbidden' };
-  if (d.op === 'get') { admW = Date.now(); const a = await KV.hgetall('fu:adm:st'); await tagLoad(); const b = await KV.hgetall('fu:adm:bug'); return { b: Object.keys(b).map(id => Object.assign(parse(b[id]), { id })).sort((x, y) => y.ts - x.ts), p: Object.keys(a).map(id => Object.assign(parse(a[id]), { id, tag: tagC.get(id) || '' })), m: (await msgs()).slice(0, 100) }; }
+  if (d.op === 'get') { admW = Date.now(); const a = await KV.hgetall('fu:adm:st'); await tagLoad(); const b = await KV.hgetall('fu:adm:bug'); return { b: Object.keys(b).map(id => Object.assign(parse(b[id]), { id })).sort((x, y) => y.ts - x.ts), p: Object.keys(a).map(id => Object.assign(parse(a[id]), { id, tag: tagC.get(id) || '', pi: picC.get(id) || '' })), pw: await (async () => { const w = await picW(), o = []; for (const x of Object.keys(w)) if (w[x].d) o.push({ id: x, n: String(parse(await KV.get('fu:u:' + x)).n || x).slice(0, 16), d: w[x].d, ts: w[x].t }); return o.sort((x, y) => x.ts - y.ts).slice(0, 60); })(), m: (await msgs()).slice(0, 100) }; }
   if (d.op === 'send') {
     const t = (typeof d.t === 'string' ? d.t : '').trim().slice(0, 200), g = obj(d.g); if (!t) return { err: 'bad' };
     let to = 'all'; if (d.to !== null && d.to !== undefined) { if (!Array.isArray(d.to)) return { err: 'bad' }; const a = await KV.hgetall('fu:adm:st'); to = [...new Set(d.to)].filter(x => typeof x === 'string' && Object.prototype.hasOwnProperty.call(a, x)).slice(0, 500); if (!to.length) return { err: 'bad' }; }
@@ -150,8 +150,13 @@ async function admin(u, d) {
     await KV.hset('fu:adm:msg', id, JSON.stringify({ t, to, from: u, f, g: { m: Math.floor(num(g.m, 100000)), c: [0, 1, 2, 3].includes(g.c) ? g.c : null, l: typeof g.l === 'string' && /^(og|xm|r[0-5]|c([0-7]|1[0-8])_[0-4])$/.test(g.l) ? g.l : null, p: Array.isArray(g.p) && [[0, 8], [0, 4], [1, 20]].every(([a, b], i) => Number.isInteger(g.p[i]) && g.p[i] >= a && g.p[i] <= b) ? g.p.slice(0, 3) : null }, ts: Date.now() })); if (typeof g.l === 'string' && /^r[0-5]$/.test(g.l)) await glAdd(to, g.l); msgNew(); nudge(); return { ok: 1, id };
   }
   if (d.op === 'gift') { giftOn = { og: d.og ? 1 : 0, code: d.code ? 1 : 0 }; giftT = Date.now(); await KV.hset('fu:adm:gift', 'on', JSON.stringify(giftOn)); return { ok: 1, on: giftOn }; }
+  if (d.op === 'gar') { const x = typeof d.id === 'string' ? d.id : ''; if (!UNAME.test(x) || !(await KV.get('fu:u:' + x))) return { err: 'bad' }; let rw = []; if (RK) try { const j = await RK.api('rkme', { n: x }, 'sprava'); rw = j && j.p && j.p.rw || []; } catch (e) {} return { ok: 1, g: await garage(x, rw) }; }
   if (d.op === 'badge') return ident(u, d) ? { ok: 1 } : { err: 'bad' };
   if (d.op === 'tag') { const x = typeof d.id === 'string' ? d.id : '', t = txt(d.t, 12).replace(/[^\p{L}\p{N} ._\-]/gu, '').trim(); if (!x || !(await KV.get('fu:u:' + x))) return { err: 'bad' }; await tagLoad(); if (t) { tagC.set(x, t); await KV.hset('fu:adm:tag', x, t); } else { tagC.delete(x); await KV.hdel('fu:adm:tag', x); } for (const [id, a] of admP) if (a.u === x) badge(id); return { ok: 1, tag: t }; }
+  if (d.op === 'picok' || d.op === 'picno' || d.op === 'picdel') { // u schválení se posílá i čas, aby správce neschválil jiný obrázek, než viděl
+    const x = typeof d.id === 'string' ? d.id : ''; await picLoad(); if (d.op === 'picdel') { if (!picC.has(x)) return { err: 'bad' }; await picPut(x, ''); await KV.hset('fu:picw', x, JSON.stringify({ no: 1, t: Date.now() })); return { ok: 1 }; }
+    const w = (await picW())[x]; if (!w || !w.d || w.t !== d.ts) return { err: 'old' }; if (d.op === 'picok') await picYes(x, w.d); else await KV.hset('fu:picw', x, JSON.stringify({ no: 1, t: Date.now() })); return { ok: 1 };
+  }
   if (d.op === 'bugx' || d.op === 'bugdel') { const id = typeof d.id === 'string' ? d.id : '', b = parse((await KV.hgetall('fu:adm:bug'))[id]); if (!b.ts) return { err: 'bad' }; if (d.op === 'bugdel') await KV.hdel('fu:adm:bug', id); else await KV.hset('fu:adm:bug', id, JSON.stringify(Object.assign(b, { x: d.x ? 1 : 0 }))); return { ok: 1 }; }
   if (d.op === 'spec') { const id = typeof d.id === 'string' ? d.id : ''; if (id === u || !(await KV.get('fu:u:' + id))) return { err: 'bad' }; const c = spyOf(id) || 'wt-' + crypto.randomBytes(10).toString('hex'); spies.set(id, { c, t: Date.now() }); return { ok: 1, c }; }
   if (d.op === 'unspec') { spies.delete(d.id); return { ok: 1 }; }
@@ -185,9 +190,45 @@ const isAdmP_ = (id, key) => { const a = admP.get(id); return !!a && a.k === key
 // Které spojení patří kterému účtu ví jen server; z toho plyne nápis správce, štítek i právo na jméno.
 const isAdmP = (id, key) => isAdmP_(id, key) && admP.get(id).u === ADMIN && !!ADMIN;
 const accP = (id, key) => (isAdmP_(id, key) ? admP.get(id).u : '');
-const labels = (id, key) => { const u = accP(id, key), t = u && tagC.get(u); return Object.assign({}, u && u === ADMIN ? { adm: 1 } : {}, t ? { tag: t } : {}); };
-const badge = id => { for (const r of rooms.values()) { const p = r.peers.get(id); if (!p) continue; const l = labels(id, p.key); if (p.presence.adm === l.adm && p.presence.tag === l.tag) continue; const q = Object.assign({}, p.presence); delete q.adm; delete q.tag; p.presence = Object.assign(q, l); p.v++; if (p.chg) { p.chg.add('adm'); p.chg.add('tag'); } broadcast(r); } };
+const labels = (id, key) => { const u = accP(id, key), t = u && tagC.get(u); return Object.assign({}, u && u === ADMIN ? { adm: 1 } : {}, t ? { tag: t } : {}, u && picC.has(u) ? { pi: picC.get(u) } : {}); };
+const badge = id => { for (const r of rooms.values()) { const p = r.peers.get(id); if (!p) continue; const l = labels(id, p.key); if (p.presence.adm === l.adm && p.presence.tag === l.tag && p.presence.pi === l.pi) continue; const q = Object.assign({}, p.presence); delete q.adm; delete q.tag; delete q.pi; p.presence = Object.assign(q, l); p.v++; if (p.chg) { p.chg.add('adm'); p.chg.add('tag'); p.chg.add('pi'); } broadcast(r); } };
 const ident = (u, d) => { const id = clean(d.id), k = keyOf(d.k); if (!id || !k) return 0; const a = admP.get(id); if (a && a.k === k && a.u === u) return 1; if (a && a.k !== k) return 0; if (admP.size > 3000) admP.delete(admP.keys().next().value); admP.set(id, { k, u }); badge(id); return 1; };
+// ---------------- profilové obrázky ----------------
+// fu:pic {účet: 'r7' hotový obrázek | 'u<otisk>' schválený vlastní}, fu:pici:<otisk> = JPEG v base64, fu:picw {účet: {d, t} čeká na správce | {no, t} zamítnutý}
+// Cizí obrázek uvidí ostatní až po schválení. Server pustí jen malý JPEG bez údajů o fotce (Exif, poloha), hra ho posílá už překreslený.
+const picC = new Map(), picD = new Map(); let picOk = null; const PICR = 16;
+const picLoad = () => picOk = picOk || KV.hgetall('fu:pic').then(a => { for (const u in a) if (/^(r\d{1,2}|u[0-9a-f]{16})$/.test(a[u])) picC.set(u, a[u]); }).catch(() => { picOk = null; });
+function picGood(d) {
+  if (typeof d !== 'string' || d.length < 200 || d.length > 28000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(d)) return false;
+  const b = Buffer.from(d, 'base64'); if (b[0] !== 0xFF || b[1] !== 0xD8 || b[b.length - 2] !== 0xFF || b[b.length - 1] !== 0xD9) return false;
+  let i = 2, dim = 0; while (i + 4 < b.length) {
+    if (b[i] !== 0xFF) return false; const m = b[i + 1], l = b.readUInt16BE(i + 2); if (l < 2) return false;
+    if (m === 0xDA) return !!dim; // od tady jsou jen obrazová data
+    if (m >= 0xE1 && m <= 0xEF || m === 0xFE) return false; // Exif, profily, poznámky
+    if (m >= 0xC0 && m <= 0xC2) { if (i + 9 > b.length || b.readUInt16BE(i + 5) !== 128 || b.readUInt16BE(i + 7) !== 128) return false; dim = 1; }
+    i += 2 + l;
+  } return false;
+}
+const picTell = u => { for (const [id, a] of admP) if (a.u === u) badge(id); };
+const picPut = async (u, v) => { const o = picC.get(u); if (v) { picC.set(u, v); await KV.hset('fu:pic', u, v); } else { picC.delete(u); await KV.hdel('fu:pic', u); } if (o && o !== v && o[0] === 'u') { picD.delete(o.slice(1)); await KV.del('fu:pici:' + o.slice(1)); } picTell(u); };
+const picYes = async (u, d) => { const h = sha(u + '|' + d).slice(0, 16); await KV.set('fu:pici:' + h, d); picD.set(h, d); await picPut(u, 'u' + h); await KV.hdel('fu:picw', u); };
+const picW = async () => { const a = await KV.hgetall('fu:picw'), o = {}; for (const u in a) o[u] = parse(a[u]); return o; };
+async function picOp(d, ip) {
+  await picLoad();
+  if (d.op === 'get') { const o = {}; for (const h of (Array.isArray(d.h) ? d.h : []).slice(0, 24)) { if (typeof h !== 'string' || !/^[0-9a-f]{16}$/.test(h)) continue; let v = picD.get(h); if (!v) { v = await KV.get('fu:pici:' + h); if (v) { if (picD.size > 400) picD.clear(); picD.set(h, v); } } if (v) o[h] = v; } return { d: o }; }
+  const u = await who(d.tok); if (!u) return { err: 'auth' };
+  const st = async () => { const w = (await picW())[u] || {}; return { ok: 1, pi: picC.get(u) || '', w: w.d ? 1 : 0, no: w.no ? 1 : 0 }; };
+  if (d.op === 'me') return st();
+  if (rate('pic|' + u, 30, 600e3) || rate('pici|' + ip, 60, 600e3)) return { err: 'rate' };
+  if (d.op === 'set') { const n = d.n; if (!Number.isInteger(n) || n < -1 || n >= PICR) return { err: 'bad' }; await KV.hdel('fu:picw', u); await picPut(u, n < 0 ? '' : 'r' + n); return st(); }
+  if (d.op === 'up') {
+    if (!picGood(d.d)) return { err: 'bad' }; if (rate('picu|' + u, 6, 3600e3)) return { err: 'rate' };
+    if (ADMIN && u === ADMIN) { await picYes(u, d.d); return st(); }
+    const w = await picW(); if (!(w[u] && w[u].d) && Object.values(w).filter(x => x.d).length >= 200) return { err: 'full' };
+    await KV.hset('fu:picw', u, JSON.stringify({ d: d.d, t: Date.now() })); return st();
+  }
+  return { err: 'bad' };
+}
 // ---------------- štítky hráčů (třeba „Aura“): přiděluje je jen správce ----------------
 const tagC = new Map(); let tagOk = null;
 const tagLoad = () => tagOk = tagOk || KV.hgetall('fu:adm:tag').then(a => { for (const u in a) if (a[u]) tagC.set(u, String(a[u]).slice(0, 12)); }).catch(() => { tagOk = null; });
@@ -250,10 +291,17 @@ async function bugOp(d, ip) {
   for (const [id] of L.slice(0, Math.max(0, L.length - 199))) await KV.hdel('fu:adm:bug', id);
   await KV.hset('fu:adm:bug', 'b' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), JSON.stringify({ t, d: txt(d.d, 2500), n: n || '', u: u || '', ts: Date.now() })); return { ok: 1 };
 }
-// ---------------- profil kamaráda: jen herní výsledky, žádné peníze ani zprávy ----------------
+// ---------------- garáž hráče (peníze, vylepšení, díly, livery) z uloženého postupu; vidí ji přátelé a správce ----------------
+async function garage(x, rl) {
+  const v = parse(parse((await KV.hgetall('fu:p:' + x)).f67c).v), lv = obj(v.lv), cnt = (o, re) => { const r = {}; for (const k of Object.keys(obj(o)).slice(0, 300)) if (re.test(k) && +o[k] > 0) r[k] = Math.floor(num(o[k], 9999)); return r; };
+  if (v.money === undefined) return null; const lc = cnt(v.lc, /^(\d{1,2}_[0-4]|og|r[0-5])$/), eq = {}; for (const k of Object.keys(obj(v.eq))) if (/^[0-8]$/.test(k) && Number.isInteger(v.eq[k]) && v.eq[k] >= 0 && v.eq[k] < 5) eq[k] = v.eq[k];
+  await glLoad().catch(() => {}); const r = [0, 1, 2, 3, 4, 5].filter(i => (rl || []).includes('liv' + i) || gifted(x, i));
+  return { mo: num(v.money, 1e12), up: Object.fromEntries(['e', 'a', 't', 'b'].map(k => [k, Math.floor(num(obj(v.up)[k], 5))])), eq, pt: cnt(v.pt, /^[0-8]_[0-4]$/), lc, xm: obj(v.xl).v26 ? 1 : 0, rl: r, pat: Math.floor(num(lv.pat, 99)), tq: Math.floor(num(lv.tq, 4)), ad: ADMIN && x === ADMIN ? 1 : 0 };
+}
+// ---------------- profil kamaráda: herní výsledky a garáž, žádné zprávy ----------------
 async function profile(x) {
   const o = parse((await KV.hgetall('fu:adm:st'))[x]), p = frP.get(x), on = !!p && Date.now() - p.t < 40e3, r = { n: await frN(x), nat: o.nat || '', c: o.c || '', dev: o.dev || '', s: on ? Date.now() : o.s || 0, on: on ? 1 : 0, i: on ? p.i : -1, w: on ? p.w : '', bt: obj(o.bt), tr: obj(o.tr) };
-  for (const k of ['la', 'cr', 'on', 'mi', 'km', 'ra', 'wi', 'po', 'ti']) r[k] = num(o[k]); if (RK) { try { const j = await RK.api('rkme', { n: x }, 'profil'); if (j && j.p) r.rk = { r: num(j.p.r), g: num(j.p.g), w: num(j.p.w), rank: num(j.rank) }; } catch (e) {} } return Object.assign(r, x === ADMIN && ADMIN ? { adm: 1 } : {}, tagC.has(x) ? { tag: tagC.get(x) } : {});
+  for (const k of ['la', 'cr', 'on', 'mi', 'km', 'ra', 'wi', 'po', 'ti']) r[k] = num(o[k]); let rw = []; if (RK) { try { const j = await RK.api('rkme', { n: x }, 'profil'); if (j && j.p) rw = j.p.rw || []; if (j && j.p) r.rk = { r: num(j.p.r), g: num(j.p.g), w: num(j.p.w), rank: num(j.rank) }; } catch (e) {} } r.gr = await garage(x, rw); return Object.assign(r, x === ADMIN && ADMIN ? { adm: 1 } : {}, tagC.has(x) ? { tag: tagC.get(x) } : {}, picC.has(x) ? { pi: picC.get(x) } : {});
 }
 // ---------------- sledování hráče správcem ----------------
 // Správce dostane náhodný kód místnosti, hráč ho najde ve svých zprávách. Kód platí jen, dokud se správce dívá.
@@ -270,7 +318,7 @@ const frInv = u => (frI.get(u) || []).filter(i => Date.now() - i.t < 5 * 60e3);
 const frCnt = async u => { let n = 0; for (const v of (await frGet(u)).values()) if (v.s === 'in') n++; return n; };
 async function friends(u, d) {
   const o = await frGet(u);
-  if (d.op === 'list') { const now = Date.now(), l = []; for (const [id, v] of o) { if (v.s === 'no') continue; const p = v.s === 'f' && frP.get(id), on = !!p && now - p.t < 40e3; l.push({ id, n: v.n || id, s: v.s, on: on ? 1 : 0, i: on ? p.i : -1, w: on ? p.w : '', ...(ADMIN && id === ADMIN ? { adm: 1 } : {}), ...(v.s === 'f' && tagC.has(id) ? { tag: tagC.get(id) } : {}) }); } return { l, inv: frInv(u) }; }
+  if (d.op === 'list') { const now = Date.now(), l = []; for (const [id, v] of o) { if (v.s === 'no') continue; const p = v.s === 'f' && frP.get(id), on = !!p && now - p.t < 40e3; l.push({ id, n: v.n || id, s: v.s, on: on ? 1 : 0, i: on ? p.i : -1, w: on ? p.w : '', ...(ADMIN && id === ADMIN ? { adm: 1 } : {}), ...(v.s === 'f' && tagC.has(id) ? { tag: tagC.get(id) } : {}), ...(v.s === 'f' && picC.has(id) ? { pi: picC.get(id) } : {}) }); } return { l, inv: frInv(u) }; }
   if (rate('fr|' + u, 60, 60e3)) return { err: 'rate' };
   if (d.op === 'add') {
     const x = (typeof d.n === 'string' ? d.n : '').trim().toLowerCase(); if (!UNAME.test(x)) return { err: 'nouser' }; if (x === u) return { err: 'self' };
@@ -303,6 +351,7 @@ async function api_(name, d, ip) {
   if (name === 'ping') return { ok: 1 };
   if (name === 'bug') return bugOp(d, ip);
   if (name === 'name') return nameOp(d, ip);
+  if (name === 'pic') return picOp(d, ip);
   // host bez účtu: jen zprávy pro všechny, bez dárků
   if (name === 'inbox' && !d.tok) return { l: (await msgs()).filter(m => Date.now() - m.ts < 3 * 864e5 && m.to === 'all').slice(0, 5).map(m => ({ id: m.id, t: m.t, f: m.f || '', g: {}, ts: m.ts })) };
   if (name === 'register' || name === 'login') {
@@ -345,7 +394,7 @@ async function api_(name, d, ip) {
       all[id] = JSON.stringify({ n, c, t: old && old.t < t ? old.t : t });
       const rows = lbRows(all, m); return { ok: 1, rank: rows.findIndex(r => r.id === id) + 1, best: old && old.t < t ? old.t : t };
     }
-    const acc = await who(d.tok), myId = acc ? 'u:' + acc : ''; const rows = lbRows(await KV.hgetall(key), m), mi = rows.findIndex(r => r.id === myId); return { rows: rows.slice(0, 50).map(r => ({ n: r.n, c: r.c, nat: r.nat || '', t: r.t, me: r.id === myId ? 1 : 0, ...(ADMIN && r.id === 'u:' + ADMIN ? { adm: 1 } : {}), ...(tagC.has(r.id.slice(2)) ? { tag: tagC.get(r.id.slice(2)) } : {}) })), total: rows.length, rank: mi + 1, mine: mi >= 0 ? rows[mi].t : 0 };
+    const acc = await who(d.tok), myId = acc ? 'u:' + acc : ''; const rows = lbRows(await KV.hgetall(key), m), mi = rows.findIndex(r => r.id === myId); return { rows: rows.slice(0, 50).map(r => ({ n: r.n, c: r.c, nat: r.nat || '', t: r.t, me: r.id === myId ? 1 : 0, ...(ADMIN && r.id === 'u:' + ADMIN ? { adm: 1 } : {}), ...(tagC.has(r.id.slice(2)) ? { tag: tagC.get(r.id.slice(2)) } : {}), ...(picC.has(r.id.slice(2)) ? { pi: picC.get(r.id.slice(2)) } : {}) })), total: rows.length, rank: mi + 1, mine: mi >= 0 ? rows[mi].t : 0 };
   }
   const u = await who(d.tok); if (!u) return { err: 'auth' };
   if (name === 'load') { const raw = await KV.get('fu:u:' + u); let n = u; try { n = JSON.parse(raw).n; } catch (e) {} const h = await KV.hgetall('fu:p:' + u), data = {}; for (const k in h) { try { data[k] = JSON.parse(h[k]); } catch (e) {} } return { u: n, data }; }
@@ -358,7 +407,7 @@ async function api_(name, d, ip) {
   if (name === 'stget') return { o: parse((await KV.hgetall('fu:adm:st'))[u]) };
   if (name === 'stput') { if (rate('st|' + u, 30, 60e3)) return { err: 'rate' }; const n = parse(await KV.get('fu:u:' + u)).n || u; await KV.hset('fu:adm:st', u, JSON.stringify(statOf(d.o, n))); return Object.assign({ ok: 1 }, Date.now() - admW < 20e3 ? { w: 1 } : {}, spyOf(u) ? { sp: spyOf(u) } : {}); }
   if (name === 'inbox') { await tagLoad(); if (d.id) ident(u, d); // hráč dostane jen zprávy pro všechny a pro sebe, bez seznamu ostatních příjemců
-    const l = (await msgs()).filter(m => Date.now() - m.ts < 30 * 864e5 && ((m.to === 'all' && m.from !== u) || (Array.isArray(m.to) && m.to.includes(u)))).slice(0, 20).map(m => ({ id: m.id, t: m.t, f: m.f || '', g: m.g, ts: m.ts })); const w = Date.now() - admW < 20e3 ? { w: 1 } : {}, z = obj(d.z); if (frP.size > 5000) frP.clear(); frP.set(u, { t: Date.now(), i: Number.isInteger(z.i) && z.i >= 0 && z.i < 100 ? z.i : -1, w: /^[a-z]$/.test(z.w) ? z.w : 'm' }); return Object.assign({ l, me: u, fr: await frCnt(u), inv: frInv(u) }, w, spyOf(u) ? { sp: spyOf(u) } : {}, ADMIN && u === ADMIN ? { adm: 1 } : {}, tagC.has(u) ? { tag: tagC.get(u) } : {});
+    const l = (await msgs()).filter(m => Date.now() - m.ts < 30 * 864e5 && ((m.to === 'all' && m.from !== u) || (Array.isArray(m.to) && m.to.includes(u)))).slice(0, 20).map(m => ({ id: m.id, t: m.t, f: m.f || '', g: m.g, ts: m.ts })); const w = Date.now() - admW < 20e3 ? { w: 1 } : {}, z = obj(d.z); if (frP.size > 5000) frP.clear(); frP.set(u, { t: Date.now(), i: Number.isInteger(z.i) && z.i >= 0 && z.i < 100 ? z.i : -1, w: /^[a-z]$/.test(z.w) ? z.w : 'm' }); return Object.assign({ l, me: u, fr: await frCnt(u), inv: frInv(u) }, w, spyOf(u) ? { sp: spyOf(u) } : {}, ADMIN && u === ADMIN ? { adm: 1 } : {}, tagC.has(u) ? { tag: tagC.get(u) } : {}, picC.has(u) ? { pi: picC.get(u) } : {});
   }
   if (name === 'fr') return friends(u, d);
   if (name === 'webstat') return !ADMIN || u !== ADMIN ? { err: 'forbidden' } : WS ? WS.get() : { err: 'unknown' };
@@ -369,7 +418,7 @@ async function api_(name, d, ip) {
 
 // ---------------- ranked (hledání soupeřů, rating, sezóny) ----------------
 let RK = null;
-try { RK = require('./ranked.js')({ KV, who, rooms, room, broadcast, drop, keyOf, rate, gifted, hide: n => (NMF(n) ? 'Jezdec' : n), persist: !!UP_URL || !process.env.RENDER }); } catch (e) { console.error('ranked se nespustil:', e.message); }
+try { RK = require('./ranked.js')({ KV, who, rooms, room, broadcast, drop, keyOf, rate, gifted, adm: u => !!ADMIN && String(u || '').toLowerCase() === ADMIN, pi: u => picC.get(u) || '', hide: n => (NMF(n) ? 'Jezdec' : n), persist: !!UP_URL || !process.env.RENDER }); } catch (e) { console.error('ranked se nespustil:', e.message); }
 glLoad().catch(() => {});
 
 // ---------------- statistiky webu (počty návštěv, spuštění bety a stažení) ----------------
@@ -380,7 +429,7 @@ if (WS) process.once('SIGTERM', () => { const end = () => process.exit(0); setTi
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8', '.mp4': 'video/mp4' };
 // Ven se dávají jen soubory hry, nic jiného ze složky serveru.
 const PUB = /^\/(index\.html|sw\.js|manifest\.webmanifest|manifest\.json|favicon\.ico|[\w\-]+\.png|menu[123]\.mp4|icons\/[\w\-]+\.png)$/;
-tagLoad(); nmLoad().catch(e => console.error('jména', e.message));
+tagLoad(); picLoad(); nmLoad().catch(e => console.error('jména', e.message));
 const server = http.createServer((req, res) => {
   try { handle(req, res); } catch (e) { console.error('požadavek', e.message); try { res.writeHead(400); res.end(); } catch (x) {} }
 });
