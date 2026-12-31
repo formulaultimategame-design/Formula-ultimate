@@ -2,7 +2,6 @@ services:
   - type: web
     name: formula-ultimate
     runtime: node
-    rootDir: formula-ultimate-web
     plan: free
     buildCommand: echo ok
     startCommand: node server.js
@@ -11,8 +10,6 @@ services:
       - key: UPSTASH_REDIS_REST_URL
         sync: false
       - key: UPSTASH_REDIS_REST_TOKEN
-        sync: false
-      - key: BUG_MAIL
         sync: false
       - key: ADMIN_USER
         sync: false
