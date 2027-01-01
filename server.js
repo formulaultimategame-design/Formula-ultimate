@@ -156,6 +156,10 @@ async function admin(u, d) {
   }
   if (d.op === 'wel') { const cs = txt(d.cs, 200), en = txt(d.en, 200), w = await wel(); if (d.on && !cs && !en) return { err: 'bad' }; const o = { on: d.on ? 1 : 0, cs, en, ts: d.on ? (w.on && w.ts || Date.now()) : 0, f: (await accIn(u)).n }; await KV.hset('fu:adm:wel', 'on', JSON.stringify(o)); welC = o; welT = Date.now(); return { ok: 1, w: o }; }
   if (d.op === 'repx' || d.op === 'repdel') { const x = typeof d.id === 'string' ? d.id : ''; for (const o of await rpAll()) if (o.u === x) { if (d.op === 'repdel') await rpDel(o.id); else if (!o.x && o.ts <= (+d.ts || 0)) { o.x = 1; const { id, ...v } = o; await KV.hset('fu:adm:rep', id, JSON.stringify(v)); } } return { ok: 1 }; }
+  if (d.op === 'pbl' || d.op === 'pbr') { const x = typeof d.id === 'string' ? d.id : ''; if (!UNAME.test(x) || !(await KV.get('fu:u:' + x))) return { err: 'bad' }; const a = await KV.hgetall('fu:pb:' + x);
+    if (d.op === 'pbl') return { ok: 1, l: Object.keys(a).sort((p, q) => parseInt(q) - parseInt(p)).map(f => ({ f, ts: parseInt(f) || 0, w: f.endsWith('w') ? 1 : 0, ...pgSum(parse(a[f]).v) })) };
+    const f = typeof d.f === 'string' && Object.prototype.hasOwnProperty.call(a, d.f) ? d.f : '', b = f && parse(a[f]).v; if (typeof b !== 'string') return { err: 'bad' };
+    return pgLock(x, async () => { const o = parse((await KV.hgetall('fu:p:' + x)).f67c); if (typeof o.v === 'string') await pgBack(x, o, 1); await KV.hset('fu:p:' + x, 'f67c', JSON.stringify({ v: b, t: Math.max(Date.now(), (+o.t || 0) + 1), rs: 1 })); return { ok: 1 }; }); }
   if (d.op === 'revdel') { if (typeof d.id === 'string') await KV.hdel('fu:adm:rev', d.id.slice(0, 40)); return { ok: 1 }; }
   if (d.op === 'cban') { const x = typeof d.id === 'string' ? d.id : ''; if (!UNAME.test(x) || x === u || !(await KV.get('fu:u:' + x))) return { err: 'bad' }; await cbLoad(); if (d.on) { cbC.add(x); await KV.hset('fu:adm:cban', x, String(Date.now())); } else { cbC.delete(x); await KV.hdel('fu:adm:cban', x); } return { ok: 1, on: d.on ? 1 : 0 }; }
   if (d.op === 'gift') { giftOn = { og: d.og ? 1 : 0, code: d.code ? 1 : 0 }; giftT = Date.now(); await KV.hset('fu:adm:gift', 'on', JSON.stringify(giftOn)); return { ok: 1, on: giftOn }; }
@@ -347,6 +351,22 @@ async function chatOp(u, d) {
   const t = chTxt(d.t); if (!t) return { err: 'bad' }; const L = r.ch = r.ch || []; if (L.length && L[L.length - 1].u === u && L[L.length - 1].t === t) return { err: 'rate' };
   const a = await accIn(u), m = { i: Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), u, n: NMF(a.n) ? 'Jezdec' : a.n, t, ts: Date.now() }; L.push(m); while (L.length > CHM) L.shift(); chOut(r, [m]); return { ok: 1 };
 }
+// ---------------- postup hráče: zápis ze starého stavu se odmítne, server si drží zálohy ----------------
+const pgL = new Map(), pgLock = (u, fn) => { const p = (pgL.get(u) || Promise.resolve()).catch(() => {}).then(fn); pgL.set(u, p); p.catch(() => {}).then(() => { if (pgL.get(u) === p) pgL.delete(u); }); return p; };
+const pgSum = v => { const o = parse(v), st = obj(o.st), ca = obj(o.ca); let p = Object.keys(obj(o.eq)).length; for (const k in obj(o.pt)) p += Math.floor(num(o.pt[k], 9999)); return { r: num(st.races) + num(st.onl), p, s: num(ca.season), d: num(ca.rd), a: Object.keys(obj(o.ac)).length, m: num(o.money, 1e12) }; };
+const PBN = 12;
+async function pgBack(u, o, w) { const a = await KV.hgetall('fu:pb:' + u), f = Object.keys(a).sort((x, y) => parseInt(x) - parseInt(y)); // staré zálohy odcházejí první, ty před ztrátou až nakonec
+  await KV.hset('fu:pb:' + u, Date.now() + (w ? 'w' : 'd'), JSON.stringify({ v: o.v })); while (f.length >= PBN) { const i = f.findIndex(x => !x.endsWith('w')); await KV.hdel('fu:pb:' + u, f.splice(i < 0 ? 0 : i, 1)[0]); } }
+const pgLast = new Map();
+const saveProg = (u, v, t, bt) => pgLock(u, async () => {
+  const o = parse((await KV.hgetall('fu:p:' + u)).f67c), has = typeof o.v === 'string';
+  if (has && typeof bt === 'number' && bt !== o.t && o.v !== v) return { cf: { v: o.v, t: o.t, ...(o.rs ? { rs: 1 } : {}) } };
+  if (has && o.v !== v) { const a = pgSum(o.v), b = pgSum(v), w = b.r < a.r || b.p < a.p - 6 || b.a < a.a || b.s < a.s || (b.s === a.s && b.d < a.d);
+    if (w && typeof bt !== 'number') return { err: 'old' }; // starší verze hry nesmí postup zmenšit
+    if (!pgLast.has(u)) { if (pgLast.size > 5000) pgLast.clear(); pgLast.set(u, Math.max(0, ...Object.keys(await KV.hgetall('fu:pb:' + u)).map(x => parseInt(x) || 0))); }
+    if (w || Date.now() - pgLast.get(u) > 6 * 36e5) { try { await pgBack(u, o, w); pgLast.set(u, Date.now()); } catch (e) { console.error('záloha:', e.message); if (w) return { err: 'db' }; } } }
+  if (has && t <= o.t) t = o.t + 1;
+  await KV.hset('fu:p:' + u, 'f67c', JSON.stringify({ v, t })); return { ok: 1, t }; });
 // ---------------- garáž hráče (peníze, vylepšení, díly, livery) z uloženého postupu; vidí ji přátelé a správce ----------------
 async function garage(x, rl) {
   const v = parse(parse((await KV.hgetall('fu:p:' + x)).f67c).v), lv = obj(v.lv), cnt = (o, re) => { const r = {}; for (const k of Object.keys(obj(o)).slice(0, 300)) if (re.test(k) && +o[k] > 0) r[k] = Math.floor(num(o[k], 9999)); return r; };
@@ -459,6 +479,7 @@ async function api_(name, d, ip) {
     const k = typeof d.k === 'string' ? d.k : '', v = d.v, t = Math.min(Date.now() + 6e4, +d.t || Date.now());
     if (!PKEY.test(k) || typeof v !== 'string' || v.length > 400000) return { err: 'bad' };
     if (rate('save|' + u, 60, 60e3)) return { err: 'rate' };
+    if (k === 'f67c') return saveProg(u, v, t, d.bt);
     await KV.hset('fu:p:' + u, k, JSON.stringify({ v, t })); return { ok: 1 };
   }
   if (name === 'stget') return { o: parse((await KV.hgetall('fu:adm:st'))[u]) };
