@@ -140,25 +140,26 @@ module.exports = function (ctx) {
   }
   let recent = [];
   function pickTrack() { const c = TR.map((_, i) => i).filter(i => !recent.includes(i)), i = c[Math.floor(rnd() * c.length)]; recent.push(i); if (recent.length > 8) recent.shift(); return i; }
-  function make(g) {
-    const id = crypto.randomBytes(8).toString('hex'), m = ctx.track != null ? ctx.track : pickTrack(), L = TR[m].L, laps = ctx.laps || Math.max(2, Math.min(5, Math.round(16000 / L))), rain = rnd() < .16 ? 1 : 0, t = now();
-    const pl = new Map(); g.forEach(q => { pl.set(q.id, { id: q.id, k: q.k, u: q.u, n: q.n, nat: q.nat, dv: q.dv, r: q.r, ip: q.ip, ga: q.ga, liv: q.liv, s: null, on: 0, off: 0, pen: 0, sp: 0, hi: -1, hq: [], cut: 0, lapT: [] }); IN.set(q.u, id); });
+  function make(g, E) { // E = naplánovaný závod: pevná trať, kola a počasí, bez ratingu
+    const id = crypto.randomBytes(8).toString('hex'), m = E ? E.m : ctx.track != null ? ctx.track : pickTrack(), L = TR[m].L, laps = E ? E.laps : ctx.laps || Math.max(2, Math.min(5, Math.round(16000 / L))), rain = E ? E.rain : rnd() < .16 ? 1 : 0, t = now();
+    const pl = new Map(); g.forEach(q => { pl.set(q.id, { id: q.id, k: q.k, u: q.u, n: q.n, nat: q.nat, dv: q.dv, r: q.r, ip: q.ip, ga: q.ga, liv: q.liv, s: null, on: 0, off: 0, pen: 0, sp: 0, hi: -1, hq: [], cut: 0, lapT: [], ev: E ? 1 : 0 }); IN.set(q.u, id); });
     // Rošt: kdo dřív startoval častěji vzadu, stojí teď víc vepředu. Všichni mají stejné vozy a počasí.
     const gr = [...pl.values()].map(p => [p.id, -(p.ga || 0) + rnd() * 2]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
-    const ev = { nm: 'RANKED', laps, rain, max: MAXN, ai: 0, fp: 0, q: 0, maps: [m], ph: 'lobby', seq: 0, wph: +(rnd() * 1.2 - 1.2).toFixed(3), std: {}, sk: [1, 1, 1, 1, 1, 1], tf: [1, 1, 1, 1, 1, 1], res: null, gr, rk: { id, st: 'lobby', at: t + LOBBY, pl: gr.map(i => { const p = pl.get(i); return [i, p.n, p.nat, p.r, p.dv || '']; }) } };
-    const name = 'r-rk-' + id, r = room(name); if (!r) { g.forEach(q => { IN.delete(q.u); Q.set(q.u, q); }); return; }
+    const ev = { nm: E ? 'EVENT' : 'RANKED', laps, rain, max: MAXN, ai: 0, fp: 0, q: 0, maps: [m], ph: 'lobby', seq: 0, wph: +(rnd() * 1.2 - 1.2).toFixed(3), std: {}, sk: [1, 1, 1, 1, 1, 1], tf: [1, 1, 1, 1, 1, 1], res: null, gr, rk: { id, st: 'lobby', at: t + LOBBY, pl: gr.map(i => { const p = pl.get(i); return [i, p.n, p.nat, p.r, p.dv || '']; }) } };
+    const name = 'r-rk-' + id, r = room(name); if (!r) { g.forEach(q => { IN.delete(q.u); if (!E) Q.set(q.u, q); }); return null; }
     r.rk = id; r.peers.set('srv', { presence: { host: 1, ev }, v: 1, t, key: 'srv:' + crypto.randomBytes(16).toString('hex'), srv: 1, chg: new Set() });
-    M.set(id, { id, name, m, laps, rain, ev, pl, gr, t0: t, st: 'lobby', at: t + LOBBY, seq: 0, hits: 0, short: 1 });
+    const o = { id, name, m, laps, rain, ev, pl, gr, t0: t, st: 'lobby', at: t + LOBBY, seq: 0, hits: 0, short: 1, E: E ? E.id : '' }; M.set(id, o); return o;
   }
   function push(m) { const r = rooms.get(m.name), p = r && r.peers.get('srv'); if (!p) return; p.presence = { host: 1, ev: m.ev }; p.v++; if (p.chg) p.chg.add('ev'); broadcast(r); }
   const setRk = (m, o) => { m.ev = Object.assign({}, m.ev, { rk: Object.assign({}, m.ev.rk, o) }); push(m); };
   function close(m) { if (!M.has(m.id)) return; M.delete(m.id); for (const p of m.pl.values()) if (IN.get(p.u) === m.id) IN.delete(p.u); const r = rooms.get(m.name); if (r) for (const id of [...r.peers.keys()]) drop(m.name, id); }
   // Kdo opustí rozjetý závod, chvíli nemůže hledat další (1, 5 a pak 15 minut).
   function quitPen(p) {
+    if (p.ev) return; // z naplánovaného závodu jde odejít bez trestu v ranked
     lock(async () => { const q = await getP(p.u, 1), t = now(); q.q = q.q.filter(x => t - x < DAY); q.q.push(t); await saveP(q); cool.set(p.u, t + [60e3, 300e3, 900e3][Math.min(2, q.q.length - 1)]); }).catch(e => console.error('ranked', e.message));
     cool.set(p.u, now() + 60e3);
   }
-  function voidM(m, why) { m.st = 'void'; m.end = now(); setRk(m, { st: 'void', why }); for (const p of m.pl.values()) if (IN.get(p.u) === m.id) IN.delete(p.u); }
+  function voidM(m, why) { if (m.E) evVoid(m); m.st = 'void'; m.end = now(); setRk(m, { st: 'void', why }); for (const p of m.pl.values()) if (IN.get(p.u) === m.id) IN.delete(p.u); }
 
   // ---------------- závod ----------------
   const active = p => p.fin == null && !p.dead && !p.quit;
@@ -194,6 +195,7 @@ module.exports = function (ctx) {
     for (const p of rs) { p.pt = Math.max(p.pen, p.sp) + p.cut; if (p.cheat) p.st = 2; else if (p.fin != null) p.st = 0; else if (!p.dead && !p.quit && (p.s >= .75 * D || on.length == 1 && on[0] === p && !rs.some(q => q.fin != null))) p.st = 1; else p.st = 2; p.dnf = p.st < 2 ? 0 : p.cheat ? 3 : p.quit ? 2 : 1; }
     rs.sort((a, b) => a.st - b.st || (a.st == 0 ? a.fin + a.pt - b.fin - b.pt : b.s - a.s));
     const bt = rs[0] && rs[0].fin != null ? rs[0].fin : 0, rows = rs.map((p, i) => ({ u: p.u, id: p.id, n: p.n, nat: p.nat, r: p.r, g: p.gi + 1, pos: i + 1, dnf: p.dnf, early: p.dnf >= 2 && p.s < .5 * D, slow: !p.dnf && p.fin != null && bt > 0 && p.fin > bt * 1.6, ip: p.ip, tm: p.fin != null && !p.cheat ? +(p.fin + p.pt).toFixed(3) : null, pen: Math.round(p.pt) }));
+    if (m.E) return evRes(m, rows);
     lock(async () => {
       let rec = m.rec;
       if (!rec) { // spočítá se jednou; když pak selže databáze, zkouší se znovu jen zápis
@@ -216,7 +218,7 @@ module.exports = function (ctx) {
     const gone = p => p.left || p.off && t - p.off > 25e3;
     if (m.st == 'lobby') {
       const all = [...m.pl.values()], here = all.filter(p => !p.off); if (t < m.at) return; if (here.length < all.length && t < m.at + 8e3 && here.length < MAXN) { if (all.some(p => p.off && !p.left)) return; }
-      for (const p of all) if (p.off) { p.miss = 1; if (IN.get(p.u) === m.id) IN.delete(p.u); if (p.left) quitPen(p); else cool.set(p.u, t + 30e3); }
+      for (const p of all) if (p.off) { p.miss = 1; if (IN.get(p.u) === m.id) IN.delete(p.u); if (p.left) quitPen(p); else if (!p.ev) cool.set(p.u, t + 30e3); }
       if (here.length < 2) { voidM(m, 'few'); return; }
       m.gr = m.gr.filter(id => !m.pl.get(id).miss); m.st = 'run'; m.runT = t; m.seq = 1; m.ev = Object.assign({}, m.ev, { ph: 'run', seq: 1, rd: 0, kind: 'race', map: m.m, sd: 0, goAt: 20, t0: t, gr: m.gr, rk: Object.assign({}, m.ev.rk, { st: 'load' }) }); push(m); return;
     }
@@ -224,7 +226,7 @@ module.exports = function (ctx) {
       const l = [...m.pl.values()].filter(p => !p.miss), ok = l.filter(p => p.on && !p.off); for (const p of l) if (p.left) p.miss = 1;
       const rest = l.filter(p => !p.miss); if (rest.length < 2) { l.filter(p => p.left).forEach(quitPen); voidM(m, 'few'); return; }
       if (ok.length < rest.length && t - m.runT < 45e3) return;
-      for (const p of rest) if (!ok.includes(p)) { p.miss = 1; if (IN.get(p.u) === m.id) IN.delete(p.u); cool.set(p.u, t + 30e3); }
+      for (const p of rest) if (!ok.includes(p)) { p.miss = 1; if (IN.get(p.u) === m.id) IN.delete(p.u); if (!p.ev) cool.set(p.u, t + 30e3); }
       if (ok.length < 2) { voidM(m, 'few'); return; }
       l.filter(p => p.left).forEach(quitPen); m.ev.rk.out = l.filter(p => p.miss).map(p => p.id); start(m); return;
     }
@@ -266,6 +268,59 @@ module.exports = function (ctx) {
     return o;
   }
 
+  // ---------------- naplánované závody ----------------
+  // Čas, trať, kola a výhru zadá správce. Místnost pak otevře i odstartuje server sám, správce u toho být nemusí. Výhru dostane vítěz jednou.
+  const EV = new Map(), EQ = new Map(), EOPEN = 10 * 60e3, EWAIT = 10 * 60e3; let evOk = null; // plán, čekající hráči; otevřeno 10 minut předem, na druhého hráče se čeká 10 minut
+  const evSave = e => KV.hset('fu:evt', e.id, JSON.stringify(e)).catch(x => console.error('závod', x.message));
+  const evLoad = () => evOk = evOk || KV.hgetall('fu:evt').then(h => { for (const id in h) { const e = J(h[id]); if (!e || !num(e.t)) continue; if (e.st == 'run') { e.st = 'plan'; if (now() > e.t + EWAIT) e.st = 'off'; } EV.set(id, e); } }).catch(() => { evOk = null; });
+  const evIn = e => { const q = EQ.get(e.id); if (!q) return []; for (const [u, x] of q) if (now() - x.seen > 9e3) q.delete(u); return [...q.values()]; };
+  const evPub = e => ({ id: e.id, t: e.t, m: e.m, laps: e.laps, rain: e.rain, pz: e.pz, st: e.st, n: evIn(e).length, o: e.t - EOPEN, w: e.w || [] });
+  // Hráči vidí nejbližší závod a ještě hodinu výsledek toho posledního.
+  const evNext = () => { const t = now(), a = [...EV.values()].filter(e => (e.st == 'plan' || e.st == 'run') && e.t - t < 14 * DAY && t < e.t + 2 * EWAIT).sort((a, b) => a.t - b.t)[0], d = [...EV.values()].filter(e => e.st == 'done' && t - e.te < 3600e3).sort((a, b) => b.te - a.te)[0]; return { ev: a ? evPub(a) : null, evd: d ? { id: d.id, m: d.m, pz: d.pz, w: d.w } : null, now: t }; };
+  function evTick() {
+    const t = now();
+    for (const e of EV.values()) {
+      if (e.st != 'plan' || t < e.t) continue; const q = evIn(e).filter(x => !IN.has(x.u));
+      if (q.length < 2) { if (t > e.t + EWAIT) { e.st = 'few'; e.te = t; EQ.delete(e.id); evSave(e); } continue; }
+      const last = Math.max(...q.map(x => x.t0)); if (t - last < 6e3 && t < e.t + 20e3 && t - e.t < 60e3 || t - last < 3e3) continue; // kdo dorazí na poslední chvíli, ještě se vejde
+      const k = Math.ceil(q.length / MAXN), rs = []; for (let i = 0; i < k; i++) { const g = q.filter((x, j) => j % k == i); g.forEach(x => Q.delete(x.u)); const m = make(g, e); if (m) { rs.push(m.id); g.forEach(x => EQ.get(e.id).delete(x.u)); } }
+      if (rs.length) { e.st = 'run'; e.rs = rs; evSave(e); }
+    }
+  }
+  const evEnd = (e, id) => { e.rs = (e.rs || []).filter(x => x !== id); if (!e.rs.length) { e.st = (e.w || []).length ? 'done' : 'few'; e.te = now(); } evSave(e); };
+  function evVoid(m) { const e = EV.get(m.E); if (!e) return; if (!(e.w || []).length && (e.rs || []).length < 2 && now() < e.t + EWAIT) { e.rs = []; e.st = 'plan'; evSave(e); } else evEnd(e, m.id); }
+  // Výsledek: rating se nemění. Číslo zprávy s výhrou je odvozené od závodu, takže se výhra nedá připsat dvakrát.
+  function evRes(m, rows) {
+    lock(async () => {
+      const e = EV.get(m.E), w = rows[0] && !rows[0].dnf ? rows[0] : null;
+      if (e && w && e.pz > 0) await ctx.prize(w.u, 'm' + m.id, w.nat === 'cz' || w.nat === 'sk' ? 'Gratulujeme, vyhrál jsi závod o ' + e.pz.toLocaleString('cs-CZ') + ' Kč! Tady je tvoje výhra.' : 'Congratulations, you won the prize race! Here is your prize.', e.pz);
+      m.st = 'res'; m.end = now(); setRk(m, { st: 'res', res: rows.map(x => [x.id, x.n, x.nat, x.pos, x.tm, x.pen, x.dnf, 0, 0, '', []]), pz: w && e ? e.pz : 0 });
+      for (const p of m.pl.values()) if (IN.get(p.u) === m.id) IN.delete(p.u);
+      if (e) { if (w) (e.w = e.w || []).push({ n: w.n, nat: w.nat, tm: w.tm, k: rows.length }); evEnd(e, m.id); }
+    }).catch(x => { console.error('závod výsledek', x.message); m.tries = (m.tries || 0) + 1; if (m.tries < 8) { m.st = 'race'; m.wait = now() + 2000 * m.tries; } else voidM(m, 'db'); });
+  }
+  // Volá jen správce (právo ověřuje server.js).
+  async function evAdm(d) {
+    await evLoad(); const t = now(), list = () => ({ ok: 1, l: [...EV.values()].sort((a, b) => b.t - a.t).slice(0, 12).map(evPub), now: t });
+    if (d.op === 'evl') return list();
+    if (d.op === 'evx') { const e = EV.get(typeof d.id == 'string' ? d.id : ''); if (!e || e.st == 'run') return { err: 'bad' }; EV.delete(e.id); EQ.delete(e.id); await KV.hdel('fu:evt', e.id); return list(); }
+    const n = (v, a, b) => Number.isInteger(v) && v >= a && v <= b; if (!num(d.t) || d.t < t + 60e3 || d.t > t + 14 * DAY || !n(d.m, 0, TR.length - 1) || !n(d.laps, 1, 15) || !n(d.pz, 0, 50000)) return { err: 'bad' };
+    if ([...EV.values()].filter(e => e.st == 'plan').length >= 8) return { err: 'full' }; if ([...EV.values()].some(e => e.st == 'plan' && Math.abs(e.t - d.t) < 20 * 60e3)) return { err: 'near' };
+    const e = { id: crypto.randomBytes(6).toString('hex'), t: Math.round(d.t), m: d.m, laps: d.laps, rain: d.rain ? 1 : 0, pz: d.pz, st: 'plan' }; EV.set(e.id, e); await KV.hset('fu:evt', e.id, JSON.stringify(e));
+    for (const o of [...EV.values()].filter(x => x.st != 'plan' && x.st != 'run').sort((a, b) => b.t - a.t).slice(12)) { EV.delete(o.id); KV.hdel('fu:evt', o.id).catch(() => {}); } return list();
+  }
+  // Hráč: přihlásit, čekat, odhlásit.
+  async function evApi(u, d, ip) {
+    await evLoad(); const e = EV.get(typeof d.ev == 'string' ? d.ev : ''), h = () => Object.assign(evNext(), { now: now() }); if (!e) return Object.assign(h(), { err: 'gone' });
+    const t = now(), q = EQ.get(e.id) || new Map(); EQ.set(e.id, q); if (d.op === 'leave') { q.delete(u); return h(); }
+    const id = typeof d.id == 'string' ? d.id.slice(0, 48).replace(/[^\w@.\-]/g, '') : '', k = keyOf(d.k); if (!id || !k || id == 'srv') return { err: 'bad' };
+    const m = M.get(IN.get(u)); if (m) { const p = [...m.pl.values()].find(x => x.u === u); if (m.E === e.id && p && p.id === id && p.k === k && !p.left && !p.miss) return Object.assign(h(), { st: 'm', id: m.id, room: 'rk-' + m.id, at: m.ev.rk.at, m: m.m, laps: m.laps, rain: m.rain, pz: e.pz, pl: m.ev.rk.pl }); return Object.assign(h(), { err: 'busy' }); }
+    if (e.st != 'plan') return Object.assign(h(), { err: e.st == 'run' || e.st == 'done' ? 'late' : 'gone' }); if (t < e.t - EOPEN) return Object.assign(h(), { err: 'soon' });
+    let x = q.get(u); if (!x || t - x.seen > 9e3) { const p = await lock(() => getP(u, 1)); x = { u, n: ctx.hide ? ctx.hide(p.n) : p.n, r: p.r, nat: /^[a-z]{2}$/.test(d.nat) ? d.nat : p.nat, ga: 0, liv: Object.keys(p.rw), t0: t }; q.set(u, x); }
+    x.id = id; x.k = k; x.ip = ip; x.seen = now(); if (d.dv === 'm' || d.dv === 't' || d.dv === 'p') x.dv = d.dv;
+    return Object.assign(h(), { st: 'q', l: evIn(e).slice(0, 24).map(y => ({ n: y.n, nat: y.nat, me: y.u === u ? 1 : 0 })) });
+  }
+
   // ---------------- dotazy ze hry ----------------
   const lbC = { t: 0, s: 0, a: [] };
   async function curBoard(s) { if (lbC.s === s && now() - lbC.t < 15e3 && lbC.t) return lbC.a; lbC.a = await board(s); lbC.s = s; lbC.t = now(); return lbC.a; }
@@ -282,6 +337,7 @@ module.exports = function (ctx) {
       const v = String(d.n).toLowerCase().slice(0, 16); if (!/^[a-z0-9_.\-]{3,16}$/.test(v)) return { err: 'bad' }; const p = await lock(() => getP(v)); if (!p) return { err: 'none' }; const a = await curBoard(s); return Object.assign(head(), { p: pub(p), rank: a.findIndex(x => x.u === v) + 1, tot: a.length });
     }
     if (!u) return Object.assign(head(), { err: 'auth' });
+    if (name === 'rkev') return evApi(u, d, ip);
     if (name === 'rkme') {
       const p = await lock(() => getP(u, 1)), a = await curBoard(s), c = cool.get(u) || 0;
       return Object.assign(head(), { p: pub(p), rank: a.findIndex(x => x.u === u) + 1, tot: a.length, ntc: p.ntc.slice(-6), last: p.h.length ? p.h[p.h.length - 1] : null, cool: Math.max(0, c - now()) });
@@ -307,7 +363,7 @@ module.exports = function (ctx) {
     }
     return { err: 'unknown' };
   }
-  if (!ctx.manual) { setInterval(tick, 100).unref(); setInterval(match, 1000).unref(); setTimeout(() => boot().catch(e => console.error('ranked', e.message)), 1500).unref(); }
+  if (!ctx.manual) { setInterval(tick, 100).unref(); setInterval(match, 1000).unref(); setInterval(() => { evLoad(); try { evTick(); } catch (e) { console.error('závod', e.message); } }, 1000).unref(); setTimeout(() => boot().catch(e => console.error('ranked', e.message)), 1500).unref(); }
   setInterval(() => { const t = now(); for (const [u, c] of cool) if (c < t) cool.delete(u); }, 60e3).unref();
-  return { api, isRk, gate, left, patch, tick, match, boot, _: { Q, M, IN, deltas, getP, lock, seasonAt, league, geo, locate, cool, board, finalOf } };
+  return { api, isRk, gate, left, patch, tick, match, boot, evNext, evAdm, evTick, _: { Q, M, IN, deltas, getP, lock, seasonAt, league, geo, locate, cool, board, finalOf } };
 };

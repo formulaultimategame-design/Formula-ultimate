@@ -146,7 +146,7 @@ async function seen(u) { const a = await accIn(u), n = Date.now(); if (n - a.s >
 let welC = null, welT = 0; const wel = async () => { if (!welC || Date.now() - welT > 6e4) { const o = parse((await KV.hgetall('fu:adm:wel')).on); welT = Date.now(); welC = { on: o.on ? 1 : 0, cs: String(o.cs || ''), en: String(o.en || ''), ts: +o.ts || 0, f: String(o.f || '') }; } return welC; };
 async function admin(u, d) {
   if (!ADMIN || u !== ADMIN) return { err: 'forbidden' };
-  if (d.op === 'get') { admW = Date.now(); const a = await KV.hgetall('fu:adm:st'); await tagLoad(); const b = await KV.hgetall('fu:adm:bug'); await cbLoad(); const rv = await KV.hgetall('fu:adm:rev'); return { rv: Object.keys(rv).map(id => Object.assign(parse(rv[id]), { id })).sort((x, y) => y.ts - x.ts), wl: await wel(), cb: [...cbC], b: Object.keys(b).map(id => Object.assign(parse(b[id]), { id })).sort((x, y) => y.ts - x.ts), p: Object.keys(a).map(id => Object.assign(parse(a[id]), { id, tag: tagC.get(id) || '', pi: picC.get(id) || '' })), pw: await (async () => { const w = await picW(), o = []; for (const x of Object.keys(w)) if (w[x].d) o.push({ id: x, n: String(parse(await KV.get('fu:u:' + x)).n || x).slice(0, 16), d: w[x].d, ts: w[x].t }); return o.sort((x, y) => x.ts - y.ts).slice(0, 60); })(), m: (await msgs()).slice(0, 100) }; }
+  if (d.op === 'get') { admW = Date.now(); const a = await KV.hgetall('fu:adm:st'); await tagLoad(); const b = await KV.hgetall('fu:adm:bug'); await cbLoad(); const rv = await KV.hgetall('fu:adm:rev'); return { rp: await rpAll(), rv: Object.keys(rv).map(id => Object.assign(parse(rv[id]), { id })).sort((x, y) => y.ts - x.ts), wl: await wel(), cb: [...cbC], b: Object.keys(b).map(id => Object.assign(parse(b[id]), { id })).sort((x, y) => y.ts - x.ts), p: Object.keys(a).map(id => Object.assign(parse(a[id]), { id, tag: tagC.get(id) || '', pi: picC.get(id) || '' })), pw: await (async () => { const w = await picW(), o = []; for (const x of Object.keys(w)) if (w[x].d) o.push({ id: x, n: String(parse(await KV.get('fu:u:' + x)).n || x).slice(0, 16), d: w[x].d, ts: w[x].t }); return o.sort((x, y) => x.ts - y.ts).slice(0, 60); })(), m: (await msgs()).slice(0, 100) }; }
   if (d.op === 'send') {
     const t = (typeof d.t === 'string' ? d.t : '').trim().slice(0, 200), g = obj(d.g); if (!t) return { err: 'bad' };
     let to = 'all'; if (d.to !== null && d.to !== undefined) { if (!Array.isArray(d.to)) return { err: 'bad' }; const a = await KV.hgetall('fu:adm:st'); to = [...new Set(d.to)].filter(x => typeof x === 'string' && Object.prototype.hasOwnProperty.call(a, x)).slice(0, 500); if (!to.length) return { err: 'bad' }; }
@@ -155,6 +155,7 @@ async function admin(u, d) {
     await KV.hset('fu:adm:msg', id, JSON.stringify({ t, to, from: u, f, g: { m: Math.floor(num(g.m, 100000)), c: [0, 1, 2, 3].includes(g.c) ? g.c : null, l: typeof g.l === 'string' && /^(og|xm|r[0-5]|c([0-7]|1[0-8])_[0-4])$/.test(g.l) ? g.l : null, p: Array.isArray(g.p) && [[0, 8], [0, 4], [1, 20]].every(([a, b], i) => Number.isInteger(g.p[i]) && g.p[i] >= a && g.p[i] <= b) ? g.p.slice(0, 3) : null }, ts: Date.now() })); if (typeof g.l === 'string' && /^r[0-5]$/.test(g.l)) await glAdd(to, g.l); msgNew(); nudge(); return { ok: 1, id };
   }
   if (d.op === 'wel') { const cs = txt(d.cs, 200), en = txt(d.en, 200), w = await wel(); if (d.on && !cs && !en) return { err: 'bad' }; const o = { on: d.on ? 1 : 0, cs, en, ts: d.on ? (w.on && w.ts || Date.now()) : 0, f: (await accIn(u)).n }; await KV.hset('fu:adm:wel', 'on', JSON.stringify(o)); welC = o; welT = Date.now(); return { ok: 1, w: o }; }
+  if (d.op === 'repx' || d.op === 'repdel') { const x = typeof d.id === 'string' ? d.id : ''; for (const o of await rpAll()) if (o.u === x) { if (d.op === 'repdel') await rpDel(o.id); else if (!o.x && o.ts <= (+d.ts || 0)) { o.x = 1; const { id, ...v } = o; await KV.hset('fu:adm:rep', id, JSON.stringify(v)); } } return { ok: 1 }; }
   if (d.op === 'revdel') { if (typeof d.id === 'string') await KV.hdel('fu:adm:rev', d.id.slice(0, 40)); return { ok: 1 }; }
   if (d.op === 'cban') { const x = typeof d.id === 'string' ? d.id : ''; if (!UNAME.test(x) || x === u || !(await KV.get('fu:u:' + x))) return { err: 'bad' }; await cbLoad(); if (d.on) { cbC.add(x); await KV.hset('fu:adm:cban', x, String(Date.now())); } else { cbC.delete(x); await KV.hdel('fu:adm:cban', x); } return { ok: 1, on: d.on ? 1 : 0 }; }
   if (d.op === 'gift') { giftOn = { og: d.og ? 1 : 0, code: d.code ? 1 : 0 }; giftT = Date.now(); await KV.hset('fu:adm:gift', 'on', JSON.stringify(giftOn)); return { ok: 1, on: giftOn }; }
@@ -168,6 +169,7 @@ async function admin(u, d) {
   if (d.op === 'bugx' || d.op === 'bugdel') { const id = typeof d.id === 'string' ? d.id : '', b = parse((await KV.hgetall('fu:adm:bug'))[id]); if (!b.ts) return { err: 'bad' }; if (d.op === 'bugdel') await KV.hdel('fu:adm:bug', id); else await KV.hset('fu:adm:bug', id, JSON.stringify(Object.assign(b, { x: d.x ? 1 : 0 }))); return { ok: 1 }; }
   if (d.op === 'spec') { const id = typeof d.id === 'string' ? d.id : ''; if (id === u || !(await KV.get('fu:u:' + id))) return { err: 'bad' }; const c = spyOf(id) || 'wt-' + crypto.randomBytes(10).toString('hex'); spies.set(id, { c, t: Date.now() }); return { ok: 1, c }; }
   if (d.op === 'unspec') { spies.delete(d.id); return { ok: 1 }; }
+  if (d.op === 'ev' || d.op === 'evl' || d.op === 'evx') { if (!RK) return { err: 'norank' }; const o = await RK.evAdm(d); if (o.ok && d.op !== 'evl') nudge(); return o; }
   if (d.op === 'del') { if (typeof d.id === 'string') await KV.hdel('fu:adm:msg', d.id); msgNew(); return { ok: 1 }; }
   return { err: 'bad' };
 }
@@ -306,17 +308,32 @@ async function revOp(d, ip) {
   const a = await KV.hgetall('fu:adm:rev'), L = Object.keys(a); if (!a[k] && L.length >= 300) { const o = L.map(x => [x, +parse(a[x]).ts || 0]).sort((x, y) => x[1] - y[1]); for (const [x] of o.slice(0, L.length - 299)) await KV.hdel('fu:adm:rev', x); }
   await KV.hset('fu:adm:rev', k, JSON.stringify({ s: st, t, n: u ? (await accIn(u)).n : '', u: u || '', nat: /^[a-z]{2}$/.test(d.nat) ? d.nat : '', m: d.m ? 1 : 0, ts: Date.now() })); return { ok: 1 };
 }
+// ---------------- odpovědi hráčů na zprávy správce ----------------
+// Odpovědět může jen přihlášený hráč na zprávu, kterou opravdu dostal. Čte je jen správce, ostatní hráči se k nim nedostanou.
+const RPM = 500, RPU = 30; let rpC = null;
+const rpLoad = async () => { if (!rpC) { const a = await KV.hgetall('fu:adm:rep'); if (!rpC) rpC = new Map(Object.keys(a).map(k => [k, Object.assign(parse(a[k]), { id: k })])); } return rpC; };
+const rpDel = async id => { rpC.delete(id); await KV.hdel('fu:adm:rep', id); };
+const rpAll = async () => [...(await rpLoad()).values()].sort((a, b) => a.ts - b.ts);
+async function repOp(u, d) {
+  if (ADMIN && u === ADMIN) return { err: 'bad' }; if ((await cbLoad()).has(u)) return { err: 'ban' };
+  const mid = typeof d.m === 'string' ? d.m : ''; let q = ''; if (mid === 'mwelcome') { const w = await wel(); if (!w.on) return { err: 'bad' }; q = w.cs || w.en; } else { const m = (await msgs()).find(m => m.id === mid && (m.to === 'all' || (Array.isArray(m.to) && m.to.includes(u)))); if (!m) return { err: 'bad' }; q = m.t; }
+  const t = chTxt(d.t, 200); if (!t) return { err: 'bad' }; if (rate('rep|' + u, 5, 600e3) || rate('repd|' + u, 30, 864e5) || rate('reps', 300, 3600e3)) return { err: 'rate' };
+  const L = await rpAll(), my = L.filter(x => x.u === u); for (const x of my.slice(0, Math.max(0, my.length - RPU + 1))) await rpDel(x.id); if (rpC.size >= RPM) for (const x of L.filter(x => rpC.has(x.id)).slice(0, rpC.size - RPM + 1)) await rpDel(x.id);
+  const id = 'r' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), o = { u, n: await frN(u), t, m: mid, q: String(q).slice(0, 200), ts: Date.now() }; rpC.set(id, Object.assign({ id }, o)); await KV.hset('fu:adm:rep', id, JSON.stringify(o)); return { ok: 1 };
+}
 // ---------------- chat v místnosti online události ----------------
 // Píše jen přihlášený hráč, který v místnosti opravdu je. Zprávy žijí jen v paměti místnosti, na disk jde pouze zpráva, kterou někdo nahlásí.
 const CHM = 40; let cbC = new Set(), cbT = 0; const cbLoad = async () => { if (Date.now() - cbT > 6e4) { cbT = Date.now(); cbC = new Set(Object.keys(await KV.hgetall('fu:adm:cban'))); } return cbC; };
 const chRoom = d => { const id = clean(d.id), k = keyOf(d.k); if (!id || !k) return null; for (const r of rooms.values()) { if (!r.nm.startsWith('r-') || /^r-(rk|wt)-/.test(r.nm)) continue; const p = r.peers.get(id); if (p && p.key === k) return r; } return null; };
-function chTxt(s) { // sprostá slova, odkazy, e-maily a telefonní čísla se nahradí tečkami
-  s = txt(s, 160).replace(/[\r\n\t]+/g, ' ').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '');
+function chTxt(s, max = 160) { // sprostá slova, odkazy, e-maily a telefonní čísla se nahradí tečkami
+  s = txt(s, max).replace(/[\r\n\t]+/g, ' ').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '');
   s = s.replace(/\S+@\S+\.\S+/g, '•••').replace(/(https?:\/\/|www\.)\S*/gi, '•••').replace(/\b[\w-]+\.(com|cz|sk|net|org|gg|io|eu|de|pl|ru|me|tv|xyz|link|app|info)\b\S*/gi, '•••').replace(/\+?\d(?:[\s().\-]?\d){7,}/g, '•••');
   s = s.replace(/\S+/g, w => NMF(w) ? '•••' : w);
   const l = s.split(/[^\p{L}\p{N}]+/u).filter(Boolean); for (let i = 0; i < l.length; i++) { let j = i; while (j < l.length && l[j].length < 3) j++; if (j - i > 2 && NMF(l.slice(i, j).join(''))) return '•••'; if (j > i) i = j - 1; } // sprosté slovo po písmenkách
   return s.trim();
 }
+// Výhra v naplánovaném závodě chodí jako osobní zpráva s dárkem. Stejné číslo zprávy se jen přepíše, takže se nedá dostat dvakrát.
+const prize = async (u, id, t, m) => { await KV.hset('fu:adm:msg', id, JSON.stringify({ t, to: [u], from: '', f: 'Formula Ultimate', g: { m, c: null, l: null, p: null }, ts: Date.now() })); msgNew(); nudge(); };
 const chOut = (r, m) => { const t = 'data: ' + JSON.stringify({ ch: m }) + '\n\n'; for (const res of r.clients.values()) { try { if (res.writableLength < 48e3) res.write(t); } catch (e) {} } };
 async function chatOp(u, d) {
   const r = chRoom(d); if (!r) return { err: 'room' };
@@ -393,7 +410,7 @@ async function api_(name, d, ip) {
   if (name === 'name') return nameOp(d, ip);
   if (name === 'pic') return picOp(d, ip);
   // host bez účtu: jen zprávy pro všechny, bez dárků
-  if (name === 'inbox' && !d.tok) return { l: (await msgs()).filter(m => Date.now() - m.ts < 3 * 864e5 && m.to === 'all').slice(0, 5).map(m => ({ id: m.id, t: m.t, f: m.f || '', g: {}, ts: m.ts })) };
+  if (name === 'inbox' && !d.tok) return { ...(RK ? RK.evNext() : {}), l: (await msgs()).filter(m => Date.now() - m.ts < 3 * 864e5 && m.to === 'all').slice(0, 5).map(m => ({ id: m.id, t: m.t, f: m.f || '', g: {}, ts: m.ts })) };
   if (name === 'register' || name === 'login') {
     if (limited(ip)) return { err: 'Příliš mnoho pokusů, zkus to za pár minut.' };
     const u = (typeof d.u === 'string' ? d.u : '').trim(), p = typeof d.p === 'string' ? d.p : '';
@@ -447,10 +464,11 @@ async function api_(name, d, ip) {
   if (name === 'stget') return { o: parse((await KV.hgetall('fu:adm:st'))[u]) };
   if (name === 'stput') { if (rate('st|' + u, 30, 60e3)) return { err: 'rate' }; const n = parse(await KV.get('fu:u:' + u)).n || u; await KV.hset('fu:adm:st', u, JSON.stringify(statOf(d.o, n))); return Object.assign({ ok: 1 }, Date.now() - admW < 20e3 ? { w: 1 } : {}, spyOf(u) ? { sp: spyOf(u) } : {}); }
   if (name === 'inbox') { await tagLoad(); const me = await seen(u), W = await wel(), wm = W.on && me.c > W.ts && Date.now() - me.c < 7 * 864e5 && u !== ADMIN ? [{ id: 'mwelcome', t: W.cs || W.en, te: W.en || W.cs, f: W.f, g: {}, ts: me.c }] : []; if (d.id) ident(u, d); // hráč dostane jen zprávy pro všechny a pro sebe, bez seznamu ostatních příjemců
-    const l = (await msgs()).filter(m => Date.now() - m.ts < 30 * 864e5 && ((m.to === 'all' && m.from !== u) || (Array.isArray(m.to) && m.to.includes(u)))).slice(0, 20).map(m => ({ id: m.id, t: m.t, f: m.f || '', g: m.g, ts: m.ts })); const w = Date.now() - admW < 20e3 ? { w: 1 } : {}, z = obj(d.z); if (frP.size > 5000) frP.clear(); frP.set(u, { t: Date.now(), i: Number.isInteger(z.i) && z.i >= 0 && z.i < 100 ? z.i : -1, w: /^[a-z]$/.test(z.w) ? z.w : 'm' }); return Object.assign({ l: [...l, ...wm], me: u, fr: await frCnt(u), inv: frInv(u) }, w, spyOf(u) ? { sp: spyOf(u) } : {}, ADMIN && u === ADMIN ? { adm: 1, arr: arrL.filter(a => Date.now() - a.t < 3e5) } : {}, tagC.has(u) ? { tag: tagC.get(u) } : {}, picC.has(u) ? { pi: picC.get(u) } : {});
+    const l = (await msgs()).filter(m => Date.now() - m.ts < 30 * 864e5 && ((m.to === 'all' && m.from !== u) || (Array.isArray(m.to) && m.to.includes(u)))).slice(0, 20).map(m => ({ id: m.id, t: m.t, f: m.f || '', g: m.g, ts: m.ts, ...(m.to !== 'all' ? { p: 1 } : {}) })); const w = Date.now() - admW < 20e3 ? { w: 1 } : {}, z = obj(d.z); if (frP.size > 5000) frP.clear(); frP.set(u, { t: Date.now(), i: Number.isInteger(z.i) && z.i >= 0 && z.i < 100 ? z.i : -1, w: /^[a-z]$/.test(z.w) ? z.w : 'm' }); return Object.assign(RK ? RK.evNext() : {}, { l: [...l, ...wm], me: u, fr: await frCnt(u), inv: frInv(u) }, w, spyOf(u) ? { sp: spyOf(u) } : {}, ADMIN && u === ADMIN ? { adm: 1, arr: arrL.filter(a => Date.now() - a.t < 3e5), rp: (await rpAll()).filter(x => !x.x).slice(-20).map(x => ({ id: x.id, u: x.u, n: x.n, t: x.t, ts: x.ts })) } : {}, tagC.has(u) ? { tag: tagC.get(u) } : {}, picC.has(u) ? { pi: picC.get(u) } : {});
   }
   if (name === 'fr') return friends(u, d);
   if (name === 'chat') return chatOp(u, d);
+  if (name === 'rep') return repOp(u, d);
   if (name === 'webstat') return !ADMIN || u !== ADMIN ? { err: 'forbidden' } : WS ? WS.get() : { err: 'unknown' };
   if (name === 'adm') return admin(u, d);
   if (name === 'logout') { frP.delete(u); await KV.del('fu:t:' + sha(d.tok)); whoC.delete('fu:t:' + sha(d.tok)); return { ok: 1 }; }
@@ -459,7 +477,7 @@ async function api_(name, d, ip) {
 
 // ---------------- ranked (hledání soupeřů, rating, sezóny) ----------------
 let RK = null;
-try { RK = require('./ranked.js')({ KV, who, rooms, room, broadcast, drop, keyOf, rate, gifted, adm: u => !!ADMIN && String(u || '').toLowerCase() === ADMIN, pi: u => picC.get(u) || '', hide: n => (NMF(n) ? 'Jezdec' : n), persist: !!UP_URL || !process.env.RENDER }); } catch (e) { console.error('ranked se nespustil:', e.message); }
+try { RK = require('./ranked.js')({ KV, who, rooms, room, broadcast, drop, keyOf, rate, gifted, prize, adm: u => !!ADMIN && String(u || '').toLowerCase() === ADMIN, pi: u => picC.get(u) || '', hide: n => (NMF(n) ? 'Jezdec' : n), persist: !!UP_URL || !process.env.RENDER }); } catch (e) { console.error('ranked se nespustil:', e.message); }
 glLoad().catch(() => {});
 
 // ---------------- statistiky webu (počty návštěv, spuštění bety a stažení) ----------------
